@@ -117,18 +117,18 @@ export function workedMinutesByDay(sessions: Session[], now: number, opts?: { de
 }
 
 /**
- * Expected minutes for a day.
+ * Minutes the weekly schedule plans for a day, with day overrides applied.
  * - override.expectedMinutes (non-null) replaces the weekly schedule value
  * - override without expectedMinutes: kind credited => schedule value, else 0
  * - `credited` is true when override.kind is in settings.creditKinds; the caller
  *   then counts worked = max(actual, expected).
  */
-export function expectedMinutesForDay(
+export function scheduledMinutesForDay(
   date: string,
   schedule: Schedule,
   override: DayOverride | undefined | null,
   settings: Pick<Settings, 'creditKinds'>
-): { expectedMin: number; credited: boolean } {
+): DayTarget {
   const base = schedule[weekdayIndex(date)] ?? 0
   if (!override) return { expectedMin: base, credited: false }
   const credited = settings.creditKinds.includes(override.kind)
@@ -136,14 +136,79 @@ export function expectedMinutesForDay(
   return { expectedMin: credited ? base : 0, credited }
 }
 
-export function dayBalance(
-  date: string,
-  actualWorkedMin: number,
-  schedule: Schedule,
-  override: DayOverride | undefined | null,
+/** What a day expects, and whether it is a credited day off. */
+export interface DayTarget {
+  expectedMin: number
+  credited: boolean
+}
+
+/** Target for any local date ('YYYY-MM-DD'). */
+export type Targets = (date: string) => DayTarget
+
+const daysInMonth = (date: string): number => {
+  const [y, m] = parseDate(date)
+  return new Date(y, m + 1, 0).getDate()
+}
+
+/** Splits `total` whole minutes over `weights` in proportion, in whole minutes that add up exactly (largest remainder). */
+function apportion(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0)
+  if (sum <= 0) return weights.map(() => 0)
+  const whole = Math.round(total)
+  const exact = weights.map((w) => (whole * w) / sum)
+  const out = exact.map(Math.floor)
+  let left = whole - out.reduce((a, b) => a + b, 0)
+  const order = exact.map((x, i) => ({ i, frac: x - Math.floor(x) })).sort((x, y) => y.frac - x.frac || x.i - y.i)
+  for (const { i } of order) {
+    if (left <= 0) break
+    if (weights[i] > 0) (out[i]++, left--)
+  }
+  return out
+}
+
+/**
+ * Daily targets from the monthly hours. Each month's hours are spread over its days the way the
+ * weekly schedule is, in whole minutes that add up to the monthly hours exactly. Days off keep
+ * their meaning: credited ones count as their share, others expect nothing, and a custom day
+ * expects exactly its own minutes. With no workdays in the schedule, every calendar day carries
+ * the same share. `monthlyMin` is the monthly hours, or a function giving them per 'YYYY-MM'
+ * when they change over time; a plain 0 = the schedule as is (no monthly hours set yet).
+ * `overrides` must include the dates asked about.
+ */
+export function makeTargets(o: {
+  schedule: Schedule
+  overrides: DayOverride[]
   settings: Pick<Settings, 'creditKinds'>
-): DayStat {
-  const { expectedMin, credited } = expectedMinutesForDay(date, schedule, override, settings)
+  monthlyMin: number | ((month: string) => number)
+}): Targets {
+  const monthly = o.monthlyMin
+  const forMonth = (month: string): number => (typeof monthly === 'number' ? monthly : monthly(month))
+  const ov = new Map(o.overrides.map((x) => [x.date, x]))
+  const plainWeek = o.schedule.reduce((a, b) => a + b, 0)
+  const months = new Map<string, number[]>()
+  /** Each day's share of the month, from the plain schedule (days off do not move hours around). */
+  const share = (date: string): number => {
+    const key = date.slice(0, 7)
+    let shares = months.get(key)
+    if (!shares) {
+      const n = daysInMonth(date)
+      const weights = Array.from({ length: n }, (_, i) => (plainWeek > 0 ? (o.schedule[weekdayIndex(`${key}-${pad(i + 1)}`)] ?? 0) : 1))
+      shares = apportion(forMonth(key), weights)
+      months.set(key, shares)
+    }
+    return shares[Number(date.slice(8)) - 1] ?? 0
+  }
+  return (date) => {
+    const x = ov.get(date)
+    const t = scheduledMinutesForDay(date, o.schedule, x, o.settings)
+    // A custom day expects exactly what was entered for it.
+    if (monthly === 0 || x?.expectedMinutes != null) return t
+    return { expectedMin: !x || t.credited ? share(date) : 0, credited: t.credited }
+  }
+}
+
+export function dayBalance(date: string, actualWorkedMin: number, target: DayTarget): DayStat {
+  const { expectedMin, credited } = target
   const workedMin = credited ? Math.max(actualWorkedMin, expectedMin) : actualWorkedMin
   return { date, workedMin, expectedMin, deltaMin: workedMin - expectedMin, credited }
 }
@@ -155,8 +220,7 @@ function rangeDays(range: Range): number | null {
 export function rangeStats(
   range: Range,
   sessions: Session[],
-  schedule: Schedule,
-  overrides: DayOverride[],
+  targets: Targets,
   settings: CountSettings,
   now: number,
   firstStartTs: number | null
@@ -169,11 +233,8 @@ export function rangeStats(
   else from = dateKey(firstStartTs)
 
   const worked = workedMinutesByDay(sessions, now, settings)
-  const ovMap = new Map(overrides.map((o) => [o.date, o]))
   const days: DayStat[] = []
-  for (let d = from; d <= today; d = addDays(d, 1)) {
-    days.push(dayBalance(d, worked[d] ?? 0, schedule, ovMap.get(d), settings))
-  }
+  for (let d = from; d <= today; d = addDays(d, 1)) days.push(dayBalance(d, worked[d] ?? 0, targets(d)))
 
   let totalWorked = 0
   let totalExpected = 0
@@ -211,15 +272,8 @@ export function rangeStats(
 }
 
 /** Running overtime balance (minutes) since the first session, through today. */
-export function totalBalance(
-  sessions: Session[],
-  schedule: Schedule,
-  overrides: DayOverride[],
-  settings: CountSettings,
-  now: number,
-  firstStartTs: number | null
-): number {
-  return rangeStats('all', sessions, schedule, overrides, settings, now, firstStartTs).balance
+export function totalBalance(sessions: Session[], targets: Targets, settings: CountSettings, now: number, firstStartTs: number | null): number {
+  return rangeStats('all', sessions, targets, settings, now, firstStartTs).balance
 }
 
 /** Group day stats into weeks. weekStart: 0 = Monday, 6 = Sunday. */

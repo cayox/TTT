@@ -1,4 +1,4 @@
-import { addDays, expectedMinutesForDay } from './time'
+import { addDays, scheduledMinutesForDay } from './time'
 import type { DayOverride, Schedule, Settings } from './types'
 
 /**
@@ -17,7 +17,7 @@ export function missingDays(o: {
   const out: string[] = []
   for (let d = o.from; d < o.today; d = addDays(d, 1)) {
     if (ov.has(d) || (o.worked[d] ?? 0) > 0) continue
-    if (expectedMinutesForDay(d, o.schedule, undefined, o.settings).expectedMin > 0) out.push(d)
+    if (scheduledMinutesForDay(d, o.schedule, undefined, o.settings).expectedMin > 0) out.push(d)
   }
   return out
 }

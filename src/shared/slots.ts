@@ -28,3 +28,24 @@ export function nextSlot(ts: number, step: number): number {
   const dayStart = d.getTime() - offset
   return dayStart + Math.ceil((ts - dayStart) / s) * s
 }
+
+/** How tracked start and stop times are rounded to the interval. */
+export type TrackRounding = 'off' | 'nearest' | 'up' | 'down'
+export const TRACK_ROUNDINGS: TrackRounding[] = ['off', 'nearest', 'up', 'down']
+
+/**
+ * ts rounded to the interval grid of local time ('up' to the next slot, 'down' to the previous,
+ * 'nearest' to the closest; 'off' leaves it). Works on the minute of ts, so 09:00:40 counts as
+ * 09:00 and stays there when rounding up.
+ */
+export function roundToStep(ts: number, step: number, mode: TrackRounding): number {
+  if (mode === 'off') return ts
+  const d = new Date(ts)
+  d.setSeconds(0, 0)
+  const minute = d.getTime()
+  const s = (minuteOptions(step)[1] ?? 60) * 60000
+  const dayStart = minute - (d.getHours() * 3600000 + d.getMinutes() * 60000)
+  const slots = (minute - dayStart) / s
+  const n = mode === 'up' ? Math.ceil(slots) : mode === 'down' ? Math.floor(slots) : Math.round(slots)
+  return dayStart + n * s
+}

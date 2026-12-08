@@ -181,8 +181,8 @@ function parseDuration(v: string): number | null {
 }
 
 export interface DurationFieldProps {
-  /** Minutes */
-  value: number
+  /** Minutes; null shows an empty field, for a value that is not set yet. */
+  value: number | null
   onChange: (min: number) => void
   label?: string
   /** Accessible name when there is no visible label. */
@@ -194,16 +194,18 @@ export interface DurationFieldProps {
 /** Duration stepper shown as H:MM (not a clock time). Typing commits on blur or Enter. */
 export function DurationField({ value, onChange, label, ariaLabel, step = 15, max = 24 * 60 }: DurationFieldProps) {
   const id = useId()
-  const [draft, setDraft] = useState(showDuration(value))
+  const show = (v: number | null): string => (v === null ? '' : showDuration(v))
+  const [draft, setDraft] = useState(show(value))
   useEffect(() => {
-    setDraft(showDuration(value))
+    setDraft(show(value))
   }, [value])
   const clamp = (m: number): number => Math.min(max, Math.max(0, m))
+  const base = value ?? 0
   const commit = (): void => {
     const m = parseDuration(draft)
-    if (m === null) setDraft(showDuration(value))
+    if (m === null) setDraft(show(value))
     else if (clamp(m) !== value) onChange(clamp(m))
-    else setDraft(showDuration(value))
+    else setDraft(show(value))
   }
   const btn = 'grid h-full w-6 place-items-center text-muted transition-colors hover:bg-sunken hover:text-fg'
   return (
@@ -214,7 +216,7 @@ export function DurationField({ value, onChange, label, ariaLabel, step = 15, ma
         </label>
       )}
       <div className="no-drag flex h-7 w-[7.5rem] items-center overflow-hidden rounded-md border border-line-strong bg-raised-solid focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25">
-        <button type="button" tabIndex={-1} aria-label="Decrease" onClick={() => onChange(clamp(value - step))} className={btn}>
+        <button type="button" tabIndex={-1} aria-label="Decrease" onClick={() => onChange(clamp(base - step))} className={btn}>
           <Minus size={11} />
         </button>
         <input
@@ -226,12 +228,13 @@ export function DurationField({ value, onChange, label, ariaLabel, step = 15, ma
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
-            if (e.key === 'ArrowUp') (e.preventDefault(), onChange(clamp(value + step)))
-            if (e.key === 'ArrowDown') (e.preventDefault(), onChange(clamp(value - step)))
+            if (e.key === 'ArrowUp') (e.preventDefault(), onChange(clamp(base + step)))
+            if (e.key === 'ArrowDown') (e.preventDefault(), onChange(clamp(base - step)))
           }}
-          className={cx('tnum min-w-0 flex-1 bg-transparent text-center text-[13px] outline-none', value === 0 && 'text-faint')}
+          placeholder={value === null ? '–:––' : undefined}
+          className={cx('tnum min-w-0 flex-1 bg-transparent text-center text-[13px] outline-none placeholder:text-faint', value === 0 && 'text-faint')}
         />
-        <button type="button" tabIndex={-1} aria-label="Increase" onClick={() => onChange(clamp(value + step))} className={btn}>
+        <button type="button" tabIndex={-1} aria-label="Increase" onClick={() => onChange(clamp(base + step))} className={btn}>
           <Plus size={11} />
         </button>
       </div>

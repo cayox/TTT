@@ -1,36 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CalendarX, House, Pause, PencilSimple, Play, Plus, Trash } from '@phosphor-icons/react'
+import { CalendarX, Hourglass, House, Pause, PencilSimple, Play, Plus, Trash } from '@phosphor-icons/react'
 import { Badge, Button, IconButton, Page, ProgressRing, ProjectDot, ProjectSelect, Stat, TimeField, cx, projectColor } from '../components/ui'
 import { isTyping, useTracker } from '../lib/tracker'
 import { SessionEditor } from '../components/SessionEditor'
 import { errorText, useToast } from '../lib/toast'
 import { useSessionActions } from '../lib/sessions'
-import type { DayOverride, Schedule, Session, Settings } from '../../../shared/types'
+import type { DayOverride, Session, Settings } from '../../../shared/types'
 import {
   addDays,
   dateKey,
-  expectedMinutesForDay,
   rangeStats,
   splitSessionsByDay,
   startOfDay,
   weekdayIndex,
   projectTotals,
-  type DayStat
+  type DayStat,
+  type DayTarget
 } from '../../../shared/time'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from '../../../shared/format'
-import { flexNow, type MonthHours } from '../../../shared/hours'
+import { flexNow, projectsWithoutHours, type MonthHours } from '../../../shared/hours'
 import { nextSlot } from '../../../shared/slots'
 import { unionLength } from '../../../shared/intervals'
 import { breakDeduction, checkBreaks, requiredBreak } from '../../../shared/breaks'
 import { breakIssueText } from '../../../shared/report'
-import { openDayInHistory } from '../lib/nav'
+import { openDayInHistory, openSettings } from '../lib/nav'
 import { resolveDefault } from '../lib/tracker'
 import type { Project } from '../../../shared/types'
 
 interface Data {
   current: Session | null
   sessions: Session[] // last 7 days
-  schedule: Schedule
+  /** Targets from the monthly hours for the last 7 days. */
+  targets: Record<string, DayTarget>
   overrides: DayOverride[]
   settings: Settings
   balance: number
@@ -46,17 +47,17 @@ async function load(): Promise<Data> {
   const now = Date.now()
   const today = dateKey(now)
   const from = addDays(today, -6)
-  const [current, sessions, schedule, overrides, settings, balance, month, missing] = await Promise.all([
+  const [current, sessions, targets, overrides, settings, balance, month, missing] = await Promise.all([
     window.api['sessions:current'](),
     window.api['sessions:list'](startOfDay(from), startOfDay(addDays(today, 1))),
-    window.api['schedule:get'](),
+    window.api['stats:targets'](from, today),
     window.api['overrides:list'](from, today),
     window.api['settings:get'](),
     window.api['stats:balance'](),
     window.api['stats:month'](),
     window.api['stats:missing']().catch(() => [] as string[])
   ])
-  return { current, sessions, schedule, overrides, settings, balance, month, missing, fetchedAt: now }
+  return { current, sessions, targets, overrides, settings, balance, month, missing, fetchedAt: now }
 }
 
 export function TodayPage() {
@@ -122,13 +123,14 @@ export function TodayPage() {
     const breaks = checkBreaks(work)
     const deducted = data.settings.deductBreaks ? breakDeduction(breaks.workedMin, breaks.breakMin) : 0
     const ov = data.overrides.find((o) => o.date === today)
-    const { expectedMin, credited } = expectedMinutesForDay(today, data.schedule, ov, data.settings)
+    const target = (d: string): DayTarget => data.targets[d] ?? { expectedMin: 0, credited: false }
+    const { expectedMin, credited } = target(today)
     const counted = workedMin - deducted
     const effective = credited ? Math.max(counted, expectedMin) : counted
     const remaining = expectedMin - effective
     // Break still to take before you can leave: what the full day will require, less what you had.
     const breakAhead = data.settings.breakRules && remaining > 0 && !credited ? Math.max(0, requiredBreak(workedMin + remaining) - breaks.breakMin) : 0
-    const week = rangeStats('7d', sessions, data.schedule, data.overrides, data.settings, now, null).days
+    const week = rangeStats('7d', sessions, target, data.settings, now, null).days
     const wIdx = (weekdayIndex(today) - data.settings.weekStart + 7) % 7
     const weekDays: DayStat[] = week.slice(week.length - 1 - wIdx)
     const list = sessions
@@ -171,6 +173,9 @@ export function TodayPage() {
   // Time from the running session since the last fetch, so month numbers tick along with the clock.
   const liveMin = current ? (now - data.fetchedAt) / 60000 : 0
   const month = data.month.contractMin > 0 ? data.month : null
+  // Monthly hours are required for every active project; until then the targets are incomplete.
+  const active = projects.filter((p) => !p.archived)
+  const noHours = projectsWithoutHours(data.settings.projectHours, active.map((p) => p.id)).map((id) => active.find((p) => p.id === id)!)
   const monthName = new Date(now).toLocaleDateString('en-GB', { month: 'long' })
 
   return (
@@ -245,6 +250,8 @@ export function TodayPage() {
           </div>
         </div>
       </section>
+
+      {noHours.length > 0 && <MissingHours projects={noHours} />}
 
       {data.missing.length > 0 && <MissingDays dates={data.missing} />}
 
@@ -324,6 +331,22 @@ function ClockOut({ startTs }: { startTs: number }) {
 }
 
 const fmtShort = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+
+/** Active projects without monthly hours: the target is incomplete until they are set. */
+function MissingHours({ projects }: { projects: Project[] }) {
+  const names = projects.map((p) => p.name)
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
+  return (
+    <section role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-sunken/60 px-4 py-3 text-[13px]">
+      <Hourglass size={16} className="shrink-0 text-under" aria-hidden />
+      <span className="font-medium">{list} {names.length === 1 ? 'has' : 'have'} no monthly hours</span>
+      <span className="text-muted">Every project needs them: they make up your monthly target and your balance.</span>
+      <Button size="sm" variant="secondary" className="md:ml-auto" onClick={() => openSettings('work')}>
+        Set monthly hours
+      </Button>
+    </section>
+  )
+}
 
 /** Past workdays with nothing tracked and no day off: one click opens the day in History. */
 function MissingDays({ dates }: { dates: string[] }) {

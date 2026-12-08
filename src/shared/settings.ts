@@ -1,3 +1,5 @@
+import { normalizeChanges, type HoursChange } from './hours'
+import { TRACK_ROUNDINGS, type TrackRounding } from './slots'
 import { DEFAULT_SETTINGS, EXPORT_ROUNDING, GLOBAL_SHORTCUTS, TIME_STEPS, type DayKind, type Settings, type WorkPlace } from './types'
 
 const KINDS: DayKind[] = ['holiday', 'vacation', 'sick', 'custom']
@@ -14,6 +16,7 @@ const record = <T>(v: unknown, ok: (x: unknown) => x is T): Record<string, T> | 
   isObj(v) && Object.values(v).every(ok) ? (v as Record<string, T>) : undefined
 const isString = (x: unknown): x is string => typeof x === 'string'
 const isMinutes = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 const isId = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0
 
 /** Keeps the well-formed places, trimmed, one per name. */
@@ -51,12 +54,21 @@ const CHECK: { [K in Key]: (v: unknown) => Settings[K] | undefined } = {
   ssidProjects: (v) => record(v, isId),
   startingBalance: (v) => num(v, -1e7, 1e7),
   exportName: (v) => (typeof v === 'string' ? v.slice(0, 200) : undefined),
-  monthlyHoursMin: (v) => num(v, 0, 744 * 60),
-  monthlyHoursByProject: (v) => (typeof v === 'boolean' ? v : undefined),
-  projectMonthlyMin: (v) => record(v, isMinutes),
+  projectHours: (v) => {
+    if (!isObj(v)) return undefined
+    const out: Settings['projectHours'] = {}
+    for (const [id, list] of Object.entries(v)) {
+      if (!Array.isArray(list)) return undefined
+      const ok = list.every((c) => isObj(c) && (c.from === null || (typeof c.from === 'string' && MONTH.test(c.from))) && isMinutes(c.min) && (c.min as number) <= 744 * 60)
+      if (!ok) return undefined
+      out[id] = normalizeChanges(list as HoursChange[])
+    }
+    return out
+  },
   onboarded: (v) => (typeof v === 'boolean' ? v : undefined),
   autoCheckUpdates: (v) => (typeof v === 'boolean' ? v : undefined),
   skippedUpdate: (v) => (typeof v === 'string' ? v : undefined),
+  trackRounding: (v) => ((TRACK_ROUNDINGS as unknown[]).includes(v) ? (v as TrackRounding) : undefined),
   timeStep: (v) => ((TIME_STEPS as readonly unknown[]).includes(v) ? (v as number) : undefined),
   breakRules: (v) => (typeof v === 'boolean' ? v : undefined),
   deductBreaks: (v) => (typeof v === 'boolean' ? v : undefined),

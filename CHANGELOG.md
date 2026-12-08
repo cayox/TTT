@@ -7,6 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0-beta.1] - 2026-12-08
+
+### Changed
+
+- Your monthly hours are now your target. Before, the target came from the weekly schedule, so a contract of 30 hours a month could show up as 27 hours on a timesheet. Each month's hours are now spread over its workdays like your weekly schedule, in whole minutes that add up to the monthly hours exactly. The balance, History, Stats, Today, the menu bar ring and timesheets all count against them, and past months are recalculated the same way.
+- Every project needs its own monthly hours (0 h is fine). Set them in Settings → Work time → Monthly hours, or when you add a project. Today reminds you while a project has none. If you had one total, it moves to your default project. If monthly hours were off, every project asks for them, and until one has hours, the weekly schedule stays your target.
+- Timesheets show the monthly hours for the whole month, also while the month is still running.
+
+### Added
+
+- A history for monthly hours. When your contract changes, add the new hours from that month on, and earlier months keep the hours they had. A new project's hours start in the month you add it. Archiving a project ends its hours after the current month, and restoring it carries them on.
+- Round tracked times (Settings → Work time → Time entry): starting and stopping, by hand or automatically, can be rounded to the nearest interval, always up, or always down. Off by default. Times you enter yourself, planned clock-outs and corrections for time away stay exact. A rounded start never goes back before the previous session ended.
+
 ## [0.4.0-beta.1] - 2026-11-27
 
 ### Added

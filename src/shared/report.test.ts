@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMonthReport, whatsappText } from './report'
 import { DEFAULT_SETTINGS, type Session } from './types'
+import { makeTargets } from './time'
 
 const t = (d: number, h: number, mi = 0): number => new Date(2026, 8, d, h, mi).getTime() // September 2026
 const s = (id: number, a: number, b: number | null, projectId: number | null = 1, note = ''): Session => ({ id, startTs: a, endTs: b, source: 'manual', note, projectId })
@@ -10,13 +11,15 @@ const projects = [
 ]
 const schedule = [480, 480, 480, 480, 480, 0, 0]
 
-function build(sessions: Session[], now = t(19, 18)) {
+const overrides = [{ date: '2026-09-03', kind: 'vacation' as const, expectedMinutes: null }]
+
+function build(sessions: Session[], now = t(19, 18), monthlyMin = 0) {
   return buildMonthReport({
     year: 2026,
     month: 8,
     sessions,
-    schedule,
-    overrides: [{ date: '2026-09-03', kind: 'vacation', expectedMinutes: null }],
+    targets: makeTargets({ schedule, overrides, settings: DEFAULT_SETTINGS, monthlyMin }),
+    overrides,
     settings: { ...DEFAULT_SETTINGS, exportName: ' Nico Päller ' },
     projects,
     balanceAtEnd: 75,
@@ -40,6 +43,22 @@ describe('buildMonthReport', () => {
       { name: 'General', color: 'brass', minutes: 510 },
       { name: 'Client B', color: 'sage', minutes: 180 }
     ])
+  })
+})
+
+describe('buildMonthReport with monthly hours', () => {
+  it('targets the monthly hours, not the weekly schedule', () => {
+    // September 2026 has 22 workdays; the schedule alone would ask for 176 h.
+    const r = build([s(1, t(1, 9), t(1, 12))], t(30, 23), 30 * 60)
+    expect(r.monthTargetMin).toBe(30 * 60)
+    expect(r.expectedMin).toBe(30 * 60)
+    expect(r.days[0].expectedMin).toBe(82) // 1800 / 22 = 81.8
+    expect(r.days[5].expectedMin).toBe(0) // Sunday
+  })
+  it('shows the whole month while it is running, the days so far per day', () => {
+    const r = build([], t(15, 12), 30 * 60)
+    expect(r.monthTargetMin).toBe(30 * 60)
+    expect(r.expectedMin).toBe(11 * 82) // the 11 workdays from the 1st to the 15th
   })
 })
 

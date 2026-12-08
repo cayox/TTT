@@ -7,7 +7,7 @@ import { errorText, useToast } from '../lib/toast'
 import { useSessionActions } from '../lib/sessions'
 import { isTyping, useTracker } from '../lib/tracker'
 import type { Tone } from '../components/ui'
-import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex, workByDay, workedMinutesByDay } from '../../../shared/time'
+import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex, workByDay, workedMinutesByDay, type DayTarget } from '../../../shared/time'
 import { overlappingIds } from '../../../shared/intervals'
 import { checkBreaks } from '../../../shared/breaks'
 import { breakIssueText } from '../../../shared/report'
@@ -169,6 +169,7 @@ export function HistoryPage() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [overrides, setOverrides] = useState<DayOverride[]>([])
   const [schedule, setSchedule] = useState<Schedule>(DEFAULT_SCHEDULE)
+  const [targets, setTargets] = useState<Record<string, DayTarget>>({})
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [openDate, setOpenDate] = useState<string | null>(null)
@@ -183,13 +184,14 @@ export function HistoryPage() {
   const toast = useToast()
   const refetch = useCallback(async () => {
     try {
-      const [s, o, sch, st] = await Promise.all([
+      const [s, o, sch, st, tg] = await Promise.all([
         window.api['sessions:list'](startOfDay(first) - 86400000, startOfDay(nextFirst)),
         window.api['overrides:list'](first, last),
         window.api['schedule:get'](),
-        window.api['settings:get']()
+        window.api['settings:get'](),
+        window.api['stats:targets'](first, last)
       ])
-      setSessions(s); setOverrides(o); setSchedule(sch); setSettings(st); setLoaded(true)
+      setSessions(s); setOverrides(o); setSchedule(sch); setSettings(st); setTargets(tg); setLoaded(true)
       toast.dismiss('history-load')
     } catch (e) {
       toast.error("Couldn't load this month", { id: 'history-load', description: errorText(e), duration: null, actions: [{ label: 'Try again', onClick: () => void refetchRef.current() }] })
@@ -209,9 +211,8 @@ export function HistoryPage() {
   const today = dateKey(Date.now())
   const { weeks, monthWorked, monthExpected } = useMemo(() => {
     const worked = workedMinutesByDay(sessions, Date.now(), settings)
-    const ov = new Map(overrides.map((o) => [o.date, o]))
     const days: DayStat[] = []
-    for (let d = first; d <= last && d <= today; d = addDays(d, 1)) days.push(dayBalance(d, worked[d] ?? 0, schedule, ov.get(d), settings))
+    for (let d = first; d <= last && d <= today; d = addDays(d, 1)) days.push(dayBalance(d, worked[d] ?? 0, targets[d] ?? { expectedMin: 0, credited: false }))
     days.reverse()
     const map = new Map<string, DayStat[]>()
     for (const s of days) {
@@ -226,7 +227,7 @@ export function HistoryPage() {
       monthWorked: days.reduce((a, b) => a + b.workedMin, 0),
       monthExpected: days.reduce((a, b) => a + b.expectedMin, 0)
     }
-  }, [sessions, overrides, schedule, settings, first, last, today])
+  }, [sessions, targets, settings, first, last, today])
 
   const isCurrent = ym.y === now.getFullYear() && ym.m === now.getMonth()
   const shift = useCallback((n: number): void => {

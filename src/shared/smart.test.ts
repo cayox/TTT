@@ -4,6 +4,7 @@ import { buildMonthReport, roundTs } from './report'
 import { suggestProject } from './suggest'
 import { missingDays } from './missing'
 import { monthHours } from './hours'
+import { makeTargets } from './time'
 import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS, type Project, type Session } from './types'
 
 const t = (y: number, mo: number, d: number, h = 0, m = 0): number => new Date(y, mo, d, h, m).getTime()
@@ -59,7 +60,7 @@ describe('month report', () => {
       year: 2026,
       month: 10,
       sessions,
-      schedule: DEFAULT_SCHEDULE,
+      targets: makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
       overrides: [],
       settings: { ...DEFAULT_SETTINGS, ...extra },
       projects,
@@ -126,18 +127,19 @@ describe('missingDays', () => {
 })
 
 describe('monthly projection', () => {
+  const targets = (monthlyMin: number) => makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin })
   it('projects the finish date at the pace so far', () => {
     // November 2026: 21 workdays. 8 h a day for the first 5 workdays; contract 100 h.
     const sessions: Session[] = []
     for (const d of [2, 3, 4, 5, 6]) sessions.push(s(d, t(2026, 10, d, 8), t(2026, 10, d, 16)))
-    const h = monthHours({ contractMin: 100 * 60, sessions, schedule: DEFAULT_SCHEDULE, overrides: [], settings: DEFAULT_SETTINGS, now: t(2026, 10, 9, 7) })
+    const h = monthHours({ projectMin: { '1': 100 * 60 }, targets: targets(100 * 60), sessions, settings: DEFAULT_SETTINGS, now: t(2026, 10, 9, 7) })
     expect(h.workdaysPassed).toBe(5)
     // 40 h done, 60 h left at 8 h a day = 7.5 workdays from Mon 9th: Wed 18th.
     expect(h.projectedFinish).toBe('2026-11-18')
   })
   it('reports how short the pace falls', () => {
     const sessions = [s(1, t(2026, 10, 2, 8), t(2026, 10, 2, 9))]
-    const h = monthHours({ contractMin: 160 * 60, sessions, schedule: DEFAULT_SCHEDULE, overrides: [], settings: DEFAULT_SETTINGS, now: t(2026, 10, 3, 7) })
+    const h = monthHours({ projectMin: { '1': 160 * 60 }, targets: targets(160 * 60), sessions, settings: DEFAULT_SETTINGS, now: t(2026, 10, 3, 7) })
     expect(h.projectedFinish).toBeNull()
     expect(h.projectedShortMin).toBe(160 * 60 - 60 - 20 * 60)
   })

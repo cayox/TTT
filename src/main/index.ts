@@ -9,13 +9,13 @@ import { openDb, type DB } from './db'
 import { registerIpc } from './ipc'
 import { createRepos } from './db/repos'
 import { integrity, listBackups } from './db/backup'
-import { rangeStats, totalBalance, dateKey, startOfDay, projectTotals, addDays, expectedMinutesForDay, workByDay, workedMinutesByDay } from '@shared/time'
+import { rangeStats, totalBalance, dateKey, startOfDay, projectTotals, addDays, makeTargets, workByDay, workedMinutesByDay, type DayTarget, type Targets } from '@shared/time'
 import { unionLength } from '@shared/intervals'
 import { createWifiWatcher } from './wifi/watcher'
 import { getCurrentNetwork } from './wifi/ssid'
 import { locate, locationStatus, openLocationSettings, recentFix, registerHelper, requestLocation } from './wifi/location'
 import { createExporter } from './export'
-import { monthHours, monthTotals } from '@shared/hours'
+import { anyHoursSet, endHours, monthHours, monthOf, monthTotals, monthlyMinutes, projectHoursIn, resumeHours, addMonths } from '@shared/hours'
 import { parseChangelog } from '@shared/changelog'
 import { createUpdater } from './update'
 import { REPO } from './update/releases'
@@ -26,9 +26,10 @@ import { createAwayWatcher, type AwayChoice } from './away'
 import { dueReminders } from './coach'
 import { suggestProject } from '@shared/suggest'
 import { missingDays } from '@shared/missing'
+import { roundToStep } from '@shared/slots'
 import { parseTttUrl } from './url'
 import { formatClock, formatDuration, formatDurationLong } from '@shared/format'
-import type { Session, UpdateState } from '@shared/types'
+import type { DayOverride, Session, UpdateState } from '@shared/types'
 import type { ChangelogEntry } from '@shared/changelog'
 
 let db: DB
@@ -119,10 +120,35 @@ app.whenReady().then(async () => {
     }
   }
 
+  r.settings.upgradeMonthlyHours()
+
+  /**
+   * When tracking starts or stops (by hand or automatically): now, or the given time, rounded to
+   * the interval as set. A start never goes back before the last session ended, so they cannot overlap.
+   */
+  const rounded = (ts: number): number => {
+    const s = r.settings.get()
+    return roundToStep(ts, s.timeStep, s.trackRounding)
+  }
+  const startTime = (ts: number = Date.now()): number => Math.max(rounded(ts), r.sessions.lastEnd() ?? -Infinity)
+  const stopTime = (ts: number = Date.now()): number => rounded(ts)
+
+  /** Daily targets from the monthly hours of the active projects. `overrides` must cover whole months. */
+  const targetsWith = (overrides: DayOverride[]): Targets => {
+    const settings = r.settings.get()
+    // Archived projects count too: their hours end with a change to 0 when they are archived.
+    const ids = r.projects.list().map((p) => p.id)
+    const monthlyMin = anyHoursSet(settings.projectHours, ids) ? (month: string) => monthlyMinutes(settings.projectHours, month, ids) : 0
+    return makeTargets({ schedule: r.schedule.get(), overrides, settings, monthlyMin })
+  }
+  /** Targets for dates from..to, with the overrides of every month they touch. */
+  const targetsFor = (from: string, to: string): Targets => targetsWith(r.overrides.list(`${from.slice(0, 7)}-01`, `${to.slice(0, 7)}-31`))
   const statsInput = () => {
     const first = r.sessions.firstStart()
-    const from = dateKey(Math.min(first ?? Date.now(), Date.now() - 400 * 864e5))
-    return { first, overrides: r.overrides.list(from, '9999-12-31'), sessions: r.sessions.list(0, Date.now() + 864e5) }
+    // From the start of a month, so every month's target sees all its days off.
+    const from = `${dateKey(Math.min(first ?? Date.now(), Date.now() - 400 * 864e5)).slice(0, 7)}-01`
+    const overrides = r.overrides.list(from, '9999-12-31')
+    return { first, overrides, targets: targetsWith(overrides), sessions: r.sessions.list(0, Date.now() + 864e5) }
   }
   const meta = {
     get: (k: string): number | null => {
@@ -147,18 +173,18 @@ app.whenReady().then(async () => {
       r.settings.set({ networkRouters: { ...r.settings.get().networkRouters, [name]: routerId } })
     },
     onStart: (ssid) => {
-      const s = r.sessions.start('wifi', Date.now(), r.projects.forSsid(ssid))
+      const s = r.sessions.start('wifi', startTime(), r.projects.forSsid(ssid))
       changed()
       const p = projectName(s.projectId)
       notify('autoTrack', 'Tracking started', `At ${ssid}${p ? `, for ${p}` : ''}. Pause any time from the menu bar.`)
     },
-    onStop: (endTs) => {
-      r.sessions.stop(endTs)
+    onStop: (leftTs) => {
+      const s = r.sessions.stop(stopTime(leftTs))
       changed()
       notify(
         'autoTrack',
         'Tracking stopped',
-        `You left work. The session ended at ${formatClock(endTs)}; ${formatDuration(todayMs() / 60000)} today.`
+        `You left work. The session ended at ${formatClock(s?.endTs ?? leftTs)}; ${formatDuration(todayMs() / 60000)} today.`
       )
     }
   })
@@ -180,7 +206,7 @@ app.whenReady().then(async () => {
     meta.del('plannedStop')
   }
   /** Ends the running session at ts, and keeps Wi-Fi from starting a new one before you have left. */
-  const clockOut = (ts: number = Date.now()) => {
+  const clockOut = (ts: number = stopTime()) => {
     clearPlannedStop()
     watcher.holdUntilLeave()
     return r.sessions.stop(ts)
@@ -241,7 +267,7 @@ app.whenReady().then(async () => {
   const startManual = (projectId?: number | null) => {
     watcher.markManual()
     clearPlannedStop()
-    return r.sessions.start('manual', Date.now(), projectId === undefined ? (suggest() ?? undefined) : projectId)
+    return r.sessions.start('manual', startTime(), projectId === undefined ? (suggest() ?? undefined) : projectId)
   }
   const toggle = (): Session | null => {
     const res = r.sessions.current() ? clockOut() : startManual()
@@ -253,7 +279,7 @@ app.whenReady().then(async () => {
     todayMs,
     todayExpectedMin: () => {
       const d = dateKey(Date.now())
-      const { expectedMin, credited } = expectedMinutesForDay(d, r.schedule.get(), r.overrides.list(d, d)[0], r.settings.get())
+      const { expectedMin, credited } = targetsFor(d, d)(d)
       // A credited day off is already complete; there is nothing to fill.
       return credited ? 0 : expectedMin
     },
@@ -365,8 +391,7 @@ app.whenReady().then(async () => {
     const settings = r.settings.get()
     const sessions = r.sessions.list(startOfDay(now), now + 1)
     const work = workByDay(sessions, now)[today] ?? []
-    const ov = r.overrides.list(today, today)[0]
-    const { expectedMin, credited } = expectedMinutesForDay(today, r.schedule.get(), ov, settings)
+    const { expectedMin, credited } = targetsFor(today, today)(today)
     const countedMin = workedMinutesByDay(sessions, now, settings)[today] ?? 0
     for (const rem of dueReminders({ now, work, running: true, expectedMin, credited, breakRules: settings.breakRules, countedMin })) {
       const k = `notified:${rem.key}`
@@ -487,7 +512,7 @@ app.whenReady().then(async () => {
       `Electron ${process.versions.electron}, macOS ${process.getSystemVersion?.() ?? release()}, ${arch()}`,
       `Sessions: ${counts.n}${counts.first ? `, since ${dateKey(counts.first)}` : ''}; running: ${r.sessions.current() ? 'yes' : 'no'}`,
       `Projects: ${r.projects.list().length}; work networks: ${s.workSsids.length}; work places: ${s.workPlaces.length}; auto-track: ${s.autoTrack}`,
-      `Monthly hours: ${s.monthlyHoursByProject ? 'per project' : s.monthlyHoursMin ? 'total' : 'off'}; break rules: ${s.breakRules}; deduct: ${s.deductBreaks}`,
+      `Monthly hours: ${Object.keys(s.projectHours).length} projects set, ${Object.values(s.projectHours).reduce((a, l) => a + l.length, 0)} changes; break rules: ${s.breakRules}; deduct: ${s.deductBreaks}`,
       `Idle ask: ${s.idleMinutes} min; forgotten after: ${s.maxSessionHours} h; shortcut: ${shortcut || 'off'}`,
       `Database: ${integrity(db).detail}; schema v${db.pragma('user_version', { simple: true })}; backups: ${b.length}${b[0] ? `, newest ${new Date(b[0].at).toISOString()}` : ''}`,
       '',
@@ -575,33 +600,23 @@ app.whenReady().then(async () => {
     'stats:range': (range) => {
       const i = statsInput()
       const settings = r.settings.get()
-      const st = rangeStats(range, i.sessions, r.schedule.get(), i.overrides, settings, Date.now(), i.first)
+      const st = rangeStats(range, i.sessions, i.targets, settings, Date.now(), i.first)
       // All time includes the carried-over starting balance, matching the running balance.
       return range === 'all' ? { ...st, balance: st.balance + settings.startingBalance } : st
     },
     'stats:month': () => {
       const i = statsInput()
       const settings = r.settings.get()
-      // Split hours only count active projects.
-      const active = r.projects.list(false).map((p) => String(p.id))
-      const projectMin = settings.monthlyHoursByProject ? Object.fromEntries(active.map((id) => [id, settings.projectMonthlyMin[id] ?? 0])) : null
-      return monthHours({
-        contractMin: settings.monthlyHoursMin,
-        projectMin,
-        sessions: i.sessions,
-        schedule: r.schedule.get(),
-        overrides: i.overrides,
-        settings,
-        now: Date.now()
-      })
+      // Archived projects no longer count toward the monthly hours.
+      const projectMin = projectHoursIn(settings.projectHours, r.projects.list(false).map((p) => p.id), monthOf(Date.now()))
+      return monthHours({ projectMin, sessions: i.sessions, targets: i.targets, settings, now: Date.now() })
     },
     'stats:months': (count) => {
       const i = statsInput()
       return monthTotals({
         count: Math.max(1, Math.min(24, count)),
         sessions: i.sessions,
-        schedule: r.schedule.get(),
-        overrides: i.overrides,
+        targets: i.targets,
         settings: r.settings.get(),
         now: Date.now()
       })
@@ -609,14 +624,21 @@ app.whenReady().then(async () => {
     'stats:projects': (range) => {
       const i = statsInput()
       const now = Date.now()
-      const days = rangeStats(range, i.sessions, r.schedule.get(), i.overrides, r.settings.get(), now, i.first).days
+      const days = rangeStats(range, i.sessions, i.targets, r.settings.get(), now, i.first).days
       if (!days.length) return []
       return projectTotals(i.sessions, startOfDay(days[0].date), startOfDay(addDays(dateKey(now), 1)), now)
     },
     'stats:balance': () => {
       const i = statsInput()
       const settings = r.settings.get()
-      return settings.startingBalance + totalBalance(i.sessions, r.schedule.get(), i.overrides, settings, Date.now(), i.first)
+      return settings.startingBalance + totalBalance(i.sessions, i.targets, settings, Date.now(), i.first)
+    },
+    'stats:targets': (from, to) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from || to > addDays(from, 400)) throw new Error('Invalid date range')
+      const targets = targetsFor(from, to)
+      const out: Record<string, DayTarget> = {}
+      for (let d = from; d <= to; d = addDays(d, 1)) out[d] = targets(d)
+      return out
     },
     'stats:missing': () => {
       const now = Date.now()

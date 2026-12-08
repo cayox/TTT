@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Archive, ArrowCounterClockwise, CaretUpDown, Clock, Database, FolderSimple, MapPin, Plus, SlidersHorizontal, Star, Trash, WifiHigh, X } from '@phosphor-icons/react'
+import { Archive, ArrowCounterClockwise, CaretUpDown, Clock, ClockCounterClockwise, Database, FolderSimple, MapPin, Plus, SlidersHorizontal, Star, Trash, WifiHigh, X } from '@phosphor-icons/react'
 import type { Icon } from '@phosphor-icons/react'
 import { Badge, Button, Card, ColorPicker, DurationField, IconButton, Input, Modal, NumberField, Page, ProjectDot, ProjectLabel, ProjectSelect, Segmented, Toggle, cx } from '../components/ui'
 import { WeekEditor } from '../components/WeekEditor'
@@ -8,6 +8,7 @@ import { SETTINGS_CHANGED, resolveDefault, useTracker } from '../lib/tracker'
 import { errorText, useToast } from '../lib/toast'
 import { useTheme } from '../lib/theme'
 import { OPEN_ONBOARDING } from '../components/Onboarding'
+import { SETTINGS_PANE_KEY } from '../lib/nav'
 import { OPEN_UPDATE } from '../components/UpdateDialog'
 import { ChangelogEntryView } from '../components/Changelog'
 import { useUpdates } from '../lib/updates'
@@ -17,8 +18,10 @@ import type { Theme } from '../lib/theme'
 import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS } from '../../../shared/types'
 import { EXPORT_ROUNDING, GLOBAL_SHORTCUTS, PLACE_RADII, PROJECT_COLORS, TIME_STEPS } from '../../../shared/types'
 import { distanceM, MAX_FIX_ACCURACY_M } from '../../../shared/places'
+import type { TrackRounding } from '../../../shared/slots'
 import type { BackupInfo, CurrentNetwork, DayKind, LocationFix, LocationStatus, NotificationSettings, Project, ProjectColor, Schedule, Settings } from '../../../shared/types'
 import { formatDurationLong } from '../../../shared/format'
+import { addMonths, endHours, hoursInMonth, monthOf, monthlyMinutes, normalizeChanges, resumeHours, setHoursAt, type HoursChange } from '../../../shared/hours'
 
 const CREDIT: { kind: DayKind; label: string }[] = [
   { kind: 'vacation', label: 'Vacation' },
@@ -99,6 +102,109 @@ function Row({ title, description, children }: { title: string; description?: st
   )
 }
 
+const monthLabel = (m: string): string => new Date(`${m}-01T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+
+/** A project's monthly hours this month. They are required (0 h is fine), so a missing value is called out. */
+function MonthlyHoursField({ project, changes, onChange }: { project: Project; changes: HoursChange[] | undefined; onChange: (next: HoursChange[]) => void }) {
+  const month = monthOf(Date.now())
+  const set = !!changes?.length
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {!set && <span className="text-xs font-medium text-under">Required</span>}
+      <DurationField
+        ariaLabel={`Monthly hours for ${project.name} (hours:minutes)`}
+        value={set ? hoursInMonth(changes, month) : null}
+        step={60}
+        max={744 * 60}
+        onChange={(m) => onChange(setHoursAt(changes, month, m))}
+      />
+    </div>
+  )
+}
+
+/**
+ * A project's monthly hours with their history: the field corrects the hours in effect now, a
+ * change sets new hours from a month on, so earlier months keep what was true then.
+ */
+function ProjectHoursRow({ project, changes, onChange }: { project: Project; changes: HoursChange[] | undefined; onChange: (next: HoursChange[]) => void }) {
+  const [open, setOpen] = useState(false)
+  const month = monthOf(Date.now())
+  const list = changes ?? []
+  const next = list.find((c) => c.from !== null && c.from > month)
+  const edit = (i: number, c: Partial<HoursChange>): void => onChange(normalizeChanges(list.map((x, j) => (j === i ? { ...x, ...c } : x))))
+  const addChange = (): void => {
+    let from = addMonths(month, 1)
+    while (list.some((c) => c.from === from)) from = addMonths(from, 1)
+    onChange(normalizeChanges([...list, { from, min: hoursInMonth(list, from) }]))
+    setOpen(true)
+  }
+  let inEffect = -1
+  list.forEach((c, i) => {
+    if (c.from === null || c.from <= month) inEffect = i
+  })
+  return (
+    <div className="px-4 py-2">
+      <div className="flex items-center justify-between gap-4">
+        <span className="flex min-w-0 items-center gap-2">
+          <ProjectLabel project={project} className="text-[13px]" />
+          {project.archived && <Badge>Archived</Badge>}
+        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {next && !open && (
+            <span className="text-xs text-muted">
+              {formatDurationLong(next.min) || '0h'} from {monthLabel(next.from!)}
+            </span>
+          )}
+          {project.archived ? (
+            <span className="tnum text-[13px] text-muted">{formatDurationLong(hoursInMonth(list, month)) || '0h'} now</span>
+          ) : (
+            <MonthlyHoursField project={project} changes={changes} onChange={onChange} />
+          )}
+          {list.length > 0 && (
+            <IconButton size="sm" label={`${open ? 'Hide' : 'Show'} the history of ${project.name}'s monthly hours`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+              <ClockCounterClockwise size={14} />
+            </IconButton>
+          )}
+        </div>
+      </div>
+      {open && (
+        <ul className="mt-2 flex flex-col gap-1.5 border-l border-line pl-4 ml-2">
+          {list.map((c, i) => (
+            <li key={c.from ?? 'start'} className="flex flex-wrap items-center gap-2 text-[13px]">
+              {c.from === null ? (
+                <span className="w-44 text-muted">From the start</span>
+              ) : (
+                <label className="flex w-44 items-center gap-1.5 text-muted">
+                  From
+                  <input
+                    type="month"
+                    aria-label={`Month these hours of ${project.name} start`}
+                    value={c.from}
+                    onChange={(e) => /^\d{4}-\d{2}$/.test(e.target.value) && edit(i, { from: e.target.value })}
+                    className="no-drag tnum h-7 rounded-md border border-line-strong bg-raised-solid px-1.5 text-[13px] text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
+                  />
+                </label>
+              )}
+              <DurationField ariaLabel={`Monthly hours of ${project.name} ${c.from === null ? 'from the start' : `from ${monthLabel(c.from)}`}`} value={c.min} step={60} max={744 * 60} onChange={(m) => edit(i, { min: m })} />
+              {i === inEffect && <Badge tone="accent">Now</Badge>}
+              {list.length > 1 && (
+                <IconButton size="sm" label="Remove this change" onClick={() => onChange(list.filter((_, j) => j !== i))}>
+                  <X size={12} />
+                </IconButton>
+              )}
+            </li>
+          ))}
+          <li>
+            <Button variant="ghost" size="sm" icon={<Plus size={13} />} onClick={addChange}>
+              Hours change from a month on
+            </Button>
+          </li>
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /** The bundled changelog, so you can read what changed without leaving the app. */
 function WhatsNew({ open, onClose, version }: { open: boolean; onClose: () => void; version: string }) {
   const [entries, setEntries] = useState<ChangelogEntry[] | null>(null)
@@ -125,13 +231,19 @@ function WhatsNew({ open, onClose, version }: { open: boolean; onClose: () => vo
   )
 }
 
-function ProjectRow({ project, isDefault, used, onMakeDefault, onArchived }: {
+function ProjectRow({ project, isDefault, used, hours, onHours, onMakeDefault, onArchived, onRestored, onRemoved }: {
   project: Project
   isDefault: boolean
   used: number
+  /** Monthly hours over time; only active projects show them. */
+  hours?: HoursChange[]
+  onHours?: (next: HoursChange[]) => void
   onMakeDefault: () => void
-  /** Extra toast action after archiving, e.g. moving its monthly hours. */
-  onArchived?: () => { label: string; onClick: () => void } | null
+  /** After archiving: ends its monthly hours; returns what the toast says about them, and an extra action such as moving them. */
+  onArchived?: () => { note: string; extra: { label: string; onClick: () => void } | null } | null
+  /** After restoring (or undoing the archive): its monthly hours go on. */
+  onRestored?: () => void
+  onRemoved?: () => void
 }) {
   const [name, setName] = useState(project.name)
   const [picking, setPicking] = useState(false)
@@ -151,23 +263,29 @@ function ProjectRow({ project, isDefault, used, onMakeDefault, onArchived }: {
   const update = (patch: Partial<Omit<Project, 'id'>>): Promise<boolean> => call(() => window.api['projects:update'](project.id, patch), `Couldn't update ${project.name}`)
   const archive = async (): Promise<void> => {
     if (await update({ archived: true })) {
-      const extra = onArchived?.()
+      const res = onArchived?.()
+      const extra = res?.extra ?? null
       toast.success(`${project.name} archived`, {
         id: `project-${project.id}`,
-        description: extra ? 'Hidden from pickers. Its monthly hours no longer count.' : 'Hidden from pickers. Its sessions keep the project.',
+        description: res ? `Hidden from pickers. ${res.note}` : 'Hidden from pickers. Its sessions keep the project.',
         duration: extra ? null : undefined,
-        actions: [{ label: 'Undo', onClick: () => void update({ archived: false }) }, ...(extra ? [extra] : [])]
+        actions: [{ label: 'Undo', onClick: () => void update({ archived: false }).then((ok) => ok && onRestored?.()) }, ...(extra ? [extra] : [])]
       })
     }
   }
   const restore = async (): Promise<void> => {
-    if (await update({ archived: false })) toast.success(`${project.name} restored`, { id: `project-${project.id}` })
+    if (await update({ archived: false })) {
+      onRestored?.()
+      toast.success(`${project.name} restored`, { id: `project-${project.id}` })
+    }
   }
   // Only unused projects can be deleted, so undo is simply re-creating it.
   const remove = async (): Promise<void> => {
     const { name: n, color } = project
-    if (await call(() => window.api['projects:remove'](project.id), `Couldn't delete ${n}`))
+    if (await call(() => window.api['projects:remove'](project.id), `Couldn't delete ${n}`)) {
+      onRemoved?.()
       toast.success(`${n} deleted`, { actions: [{ label: 'Undo', onClick: () => void call(() => window.api['projects:add']({ name: n, color }), `Couldn't restore ${n}`) }] })
+    }
   }
   const commitName = (): void => {
     const n = name.trim()
@@ -198,6 +316,7 @@ function ProjectRow({ project, isDefault, used, onMakeDefault, onArchived }: {
           className="no-drag h-7 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[13px] font-medium outline-none transition-colors hover:bg-sunken focus:bg-sunken focus:ring-2 focus:ring-accent/25"
         />
         <span className="tnum hidden w-24 shrink-0 text-right text-xs text-faint sm:block">{used ? `${used} ${used === 1 ? 'session' : 'sessions'}` : 'Unused'}</span>
+        {onHours && <MonthlyHoursField project={project} changes={hours} onChange={onHours} />}
         <div className="flex w-[11.5rem] shrink-0 items-center justify-end gap-1">
           {project.archived ? (
             <Button size="sm" variant="ghost" icon={<ArrowCounterClockwise size={13} />} onClick={() => void restore()}>Restore</Button>
@@ -226,10 +345,11 @@ function ProjectRow({ project, isDefault, used, onMakeDefault, onArchived }: {
   )
 }
 
-function ProjectsSection({ settings, patch }: { settings: Settings; patch: (p: Partial<Settings>) => void }) {
+function ProjectsSection({ settings, patch, patchHours }: { settings: Settings; patch: (p: Partial<Settings>) => void; patchHours: PatchHours }) {
   const { projects } = useTracker()
   const [usage, setUsage] = useState<Record<number, number>>({})
   const [draft, setDraft] = useState('')
+  const [draftHours, setDraftHours] = useState<number | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const toast = useToast()
   useEffect(() => {
@@ -238,41 +358,60 @@ function ProjectsSection({ settings, patch }: { settings: Settings; patch: (p: P
   const active = projects.filter((p) => !p.archived)
   const archived = projects.filter((p) => p.archived)
   const defaultId = resolveDefault(projects, settings)
+  const month = monthOf(Date.now())
+  const nextMonth = addMonths(month, 1)
   const nextColor = (): ProjectColor => PROJECT_COLORS.find((c) => !active.some((p) => p.color === c)) ?? PROJECT_COLORS[projects.length % PROJECT_COLORS.length]
   const add = async (): Promise<void> => {
     const n = draft.trim()
-    if (!n) return
+    if (!n || draftHours === null) return
     try {
-      await window.api['projects:add']({ name: n, color: nextColor() })
+      const p = await window.api['projects:add']({ name: n, color: nextColor() })
+      // Monthly hours are required, so a new project comes with its own, from this month on.
+      patchHours((h) => ({ ...h, [String(p.id)]: [{ from: month, min: draftHours }] }))
       setDraft('')
+      setDraftHours(null)
     } catch (e) {
       toast.error(`Couldn't add ${n}`, { description: errorText(e) })
     }
   }
+  const restored = (id: number) => () => patchHours((h) => (h[String(id)] ? { ...h, [String(id)]: resumeHours(h[String(id)], nextMonth) } : h))
   return (
-    <Section title="Projects" description="Every session belongs to a project. New sessions use the default (starred) unless you pick another one in the top bar or on Today.">
+    <Section title="Projects" description="Every session belongs to a project, and every project has its monthly hours. New sessions use the default (starred) unless you pick another one in the top bar or on Today.">
       {active.map((p) => (
         <ProjectRow
           key={p.id}
           project={p}
           isDefault={p.id === defaultId}
           used={usage[p.id] ?? 0}
+          hours={settings.projectHours[String(p.id)]}
+          onHours={(next) => patchHours((h) => ({ ...h, [String(p.id)]: next }))}
           onMakeDefault={() => patch({ defaultProjectId: p.id })}
+          onRemoved={() =>
+            patchHours((h) => {
+              const { [String(p.id)]: _gone, ...rest } = h
+              return rest
+            })
+          }
+          onRestored={restored(p.id)}
           onArchived={() => {
-            // Hours from the contract should not vanish with the project: offer them to the default one.
-            const min = settings.monthlyHoursByProject ? (settings.projectMonthlyMin[String(p.id)] ?? 0) : 0
+            // Its hours end with this month; the months so far keep them.
+            const min = hoursInMonth(settings.projectHours[String(p.id)], month)
+            if (!min) return null
+            patchHours((h) => ({ ...h, [String(p.id)]: endHours(h[String(p.id)], nextMonth) }))
             const target = active.find((x) => x.id === defaultId && x.id !== p.id)
-            if (!min || !target) return null
             return {
-              label: `Move ${formatDurationLong(min)} to ${target.name}`,
-              onClick: () =>
-                patch({
-                  projectMonthlyMin: {
-                    ...settings.projectMonthlyMin,
-                    [String(target.id)]: (settings.projectMonthlyMin[String(target.id)] ?? 0) + min,
-                    [String(p.id)]: 0
+              note: `Its monthly hours end after ${monthLabel(month)}.`,
+              // Hours from the contract may carry on with another project: offer them to the default one.
+              extra: target
+                ? {
+                    label: `Move ${formatDurationLong(min)} to ${target.name}`,
+                    onClick: () =>
+                      patchHours((h) => ({
+                        ...h,
+                        [String(target.id)]: normalizeChanges([...(h[String(target.id)] ?? []), { from: nextMonth, min: hoursInMonth(h[String(target.id)], nextMonth) + min }])
+                      }))
                   }
-                })
+                : null
             }
           }}
         />
@@ -287,17 +426,30 @@ function ProjectsSection({ settings, patch }: { settings: Settings; patch: (p: P
         <div className="w-56">
           <Input aria-label="New project name" placeholder="New project" value={draft} onChange={(e) => setDraft(e.target.value)} />
         </div>
-        <Button type="submit" size="sm" icon={<Plus size={13} />} disabled={!draft.trim()}>Add project</Button>
+        <DurationField ariaLabel="Monthly hours of the new project (hours:minutes)" value={draftHours} step={60} max={744 * 60} onChange={setDraftHours} />
+        <span className="text-xs text-muted">a month</span>
+        <Button
+          type="submit"
+          size="sm"
+          icon={<Plus size={13} />}
+          disabled={!draft.trim() || draftHours === null}
+          title={draft.trim() && draftHours === null ? 'Set the monthly hours first (0 is fine)' : undefined}
+        >
+          Add project
+        </Button>
         {archived.length > 0 && (
           <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
             {showArchived ? 'Hide' : 'Show'} archived ({archived.length})
           </Button>
         )}
       </form>
-      {showArchived && archived.map((p) => <ProjectRow key={p.id} project={p} isDefault={false} used={usage[p.id] ?? 0} onMakeDefault={() => {}} />)}
+      {showArchived && archived.map((p) => <ProjectRow key={p.id} project={p} isDefault={false} used={usage[p.id] ?? 0} onMakeDefault={() => {}} onRestored={restored(p.id)} />)}
     </Section>
   )
 }
+
+/** Changes the project hours from the latest saved state, so quick edits in a row never undo each other. */
+type PatchHours = (f: (h: Settings['projectHours']) => Settings['projectHours']) => void
 
 type PaneId = 'work' | 'projects' | 'auto' | 'general' | 'data'
 const PANES: { id: PaneId; label: string; icon: Icon }[] = [
@@ -315,6 +467,14 @@ const NOTIFY: { key: keyof NotificationSettings; label: string; description: str
   { key: 'clockOut', label: 'Planned clock-out', description: 'Ten minutes before, and when it happens.' },
   { key: 'forgotten', label: 'Forgotten sessions', description: 'When a session has run for very long.' }
 ]
+
+/** What each rounding does, for the interval given in words. */
+const ROUNDING_TEXT: Record<TrackRounding, (step: string) => string> = {
+  off: () => 'When you start and stop, by hand or automatically, the exact minute is kept.',
+  nearest: (step) => `When you start and stop, by hand or automatically, the time is rounded to the nearest ${step} of the interval above.`,
+  up: (step) => `When you start and stop, by hand or automatically, the time is rounded up to the next ${step} of the interval above. A stop can then lie a little ahead of now.`,
+  down: (step) => `When you start and stop, by hand or automatically, the time is rounded down to the previous ${step} of the interval above.`
+}
 
 const KIND_NAME: Record<BackupInfo['backups'][number]['kind'], string> = { daily: 'Daily', migration: 'Before update', manual: 'Manual', import: 'Before import' }
 const fmtSize = (b: number): string => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`)
@@ -467,7 +627,7 @@ function DataPane({ settings, patch }: { settings: Settings; patch: (p: Partial<
     </>
   )
 }
-const PANE_KEY = 'ttt-settings-pane'
+const PANE_KEY = SETTINGS_PANE_KEY
 function storedPane(): PaneId {
   try {
     const v = localStorage.getItem(PANE_KEY)
@@ -481,6 +641,8 @@ function storedPane(): PaneId {
 export function SettingsPage() {
   const [schedule, setSchedule] = useState<Schedule>(DEFAULT_SCHEDULE)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  /** The settings as last loaded or patched, for changes made from toasts and other late callbacks. */
+  const latest = useRef<Settings>(settings)
   const [loaded, setLoaded] = useState(false)
   const [pane, setPaneState] = useState<PaneId>(storedPane)
   const toast = useToast()
@@ -507,6 +669,7 @@ export function SettingsPage() {
       .then(([sch, s]) => {
         setSchedule(sch)
         setSettings(s)
+        latest.current = s
         if (s.theme !== theme) setTheme(s.theme as Theme)
       })
       .catch((e) => toast.error("Couldn't load your settings", { description: errorText(e) }))
@@ -523,11 +686,13 @@ export function SettingsPage() {
 
   const patch = useCallback(
     (p: Partial<Settings>) => {
+      latest.current = { ...latest.current, ...p }
       setSettings((s) => ({ ...s, ...p }))
       window.api['settings:set'](p).then(flash, failed)
     },
     [flash, failed]
   )
+  const patchHours: PatchHours = useCallback((f) => patch({ projectHours: f(latest.current.projectHours) }), [patch])
 
   // Dragging a bar changes the schedule many times a second; save once it settles.
   const scheduleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -540,21 +705,14 @@ export function SettingsPage() {
     [flash, failed]
   )
 
-  // What the weekly schedule adds up to this month: a sensible default for the monthly hours.
-  const [scheduleMonth, setScheduleMonth] = useState(0)
-  useEffect(() => {
-    const t = setTimeout(() => window.api['stats:month']().then((h) => setScheduleMonth(h.scheduleMin), () => {}), 500)
-    return () => clearTimeout(t)
-  }, [schedule, settings.creditKinds])
-  const monthName = new Date().toLocaleDateString('en-GB', { month: 'long' })
-
   // Direction is kept locally too: a 0:00 balance has no sign to remember "Undertime" by.
   const [underPicked, setUnderPicked] = useState(false)
   const balanceDir = settings.startingBalance < 0 || (settings.startingBalance === 0 && underPicked) ? 'under' : 'over'
 
   const activeProjects = projects.filter((p) => !p.archived)
-  const monthlyOn = settings.monthlyHoursByProject || settings.monthlyHoursMin > 0
-  const projectHoursTotal = activeProjects.reduce((a, p) => a + (settings.projectMonthlyMin[String(p.id)] ?? 0), 0)
+  // Archived projects stay listed while they have hours, so when they ended can be corrected.
+  const hoursProjects = [...activeProjects, ...projects.filter((p) => p.archived && settings.projectHours[String(p.id)]?.length)]
+  const projectHoursTotal = monthlyMinutes(settings.projectHours, monthOf(Date.now()), projects.map((p) => p.id))
 
   // Work networks
   const [draft, setDraft] = useState('')
@@ -737,7 +895,7 @@ export function SettingsPage() {
 
   const work = (
     <>
-      <Section title="Weekly schedule" description="Expected hours per weekday. Your daily balance, the finish time on Today and the menu bar ring follow it. Drag the bars or use the arrow keys.">
+      <Section title="Weekly schedule" description="Which days you work and how long, relative to each other. Each month your monthly hours are spread over the days this way, so the daily targets, the finish time on Today and the menu bar ring follow it. Drag the bars or use the arrow keys.">
         <div className="px-4 pb-4 pt-4">
           <WeekEditor schedule={schedule} onChange={saveSchedule} weekStart={settings.weekStart} onWeekStart={(w) => patch({ weekStart: w })} height={128} />
         </div>
@@ -745,62 +903,15 @@ export function SettingsPage() {
 
       <Section
         title="Monthly hours"
-        description="The hours your contract sets per month. With flextime (Gleitzeit) you spread them as you like: Today shows what is left, what each remaining workday needs, and how far ahead or behind you are."
+        description="The hours your contract sets per month, for each project (0 h is fine). Together they are your target: each month they are spread over its workdays like the weekly schedule, and your balance, History, Stats and timesheets count against them. When your hours change, add the change from that month in the history, so earlier months keep their hours."
       >
-        <div className="px-4 py-3.5">
-          <Toggle
-            checked={monthlyOn}
-            onChange={(on) => patch(on ? { monthlyHoursMin: settings.monthlyHoursMin || scheduleMonth || 160 * 60 } : { monthlyHoursMin: 0, monthlyHoursByProject: false })}
-            label="Track monthly hours"
-          />
+        {hoursProjects.map((p) => (
+          <ProjectHoursRow key={p.id} project={p} changes={settings.projectHours[String(p.id)]} onChange={(next) => patchHours((h) => ({ ...h, [String(p.id)]: next }))} />
+        ))}
+        <div className="flex items-center justify-between px-4 py-3">
+          <span className="text-[13px] text-muted">Total in {monthLabel(monthOf(Date.now()))}</span>
+          <span className="tnum text-[13px] font-medium">{formatDurationLong(projectHoursTotal) || '0h'}</span>
         </div>
-        {monthlyOn && (
-          <>
-            <Row title="Hours are set" description={settings.monthlyHoursByProject ? 'Each project has its own hours, for example one contract per client.' : 'One total for all projects.'}>
-              <Segmented
-                size="sm"
-                label="How monthly hours are set"
-                value={settings.monthlyHoursByProject ? 'projects' : 'total'}
-                onChange={(v) => patch({ monthlyHoursByProject: v === 'projects', ...(v === 'total' && !settings.monthlyHoursMin ? { monthlyHoursMin: projectHoursTotal || scheduleMonth || 160 * 60 } : {}) })}
-                options={[
-                  { value: 'total', label: 'In total' },
-                  { value: 'projects', label: 'Per project' }
-                ]}
-              />
-            </Row>
-            {settings.monthlyHoursByProject ? (
-              <>
-                {activeProjects.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-4 px-4 py-2">
-                    <ProjectLabel project={p} className="text-[13px]" />
-                    <DurationField
-                      ariaLabel={`Monthly hours for ${p.name}`}
-                      value={settings.projectMonthlyMin[String(p.id)] ?? 0}
-                      step={60}
-                      max={744 * 60}
-                      onChange={(m) => patch({ projectMonthlyMin: { ...settings.projectMonthlyMin, [String(p.id)]: m } })}
-                    />
-                  </div>
-                ))}
-                <div className="flex items-center justify-between px-4 py-3">
-                  <span className="text-[13px] text-muted">Total per month</span>
-                  <span className="tnum text-[13px] font-medium">{formatDurationLong(projectHoursTotal) || '0h'}</span>
-                </div>
-              </>
-            ) : (
-              <Row title="Hours per month">
-                <div className="flex items-center gap-2">
-                  {scheduleMonth > 0 && scheduleMonth !== settings.monthlyHoursMin && (
-                    <Button variant="ghost" size="sm" title={`Your weekly schedule adds up to ${formatDurationLong(scheduleMonth)} in ${monthName}`} onClick={() => patch({ monthlyHoursMin: scheduleMonth })}>
-                      Use schedule ({formatDurationLong(scheduleMonth)})
-                    </Button>
-                  )}
-                  <DurationField ariaLabel="Monthly hours (hours:minutes)" value={settings.monthlyHoursMin} step={60} max={744 * 60} onChange={(m) => patch({ monthlyHoursMin: Math.max(60, m) })} />
-                </div>
-              </Row>
-            )}
-          </>
-        )}
       </Section>
 
       <Section title="Balance" description="How your overtime balance is counted.">
@@ -860,7 +971,7 @@ export function SettingsPage() {
         </div>
       </Section>
 
-      <Section title="Time entry" description="How times are picked when you add or edit a session, or set when you clock out.">
+      <Section title="Time entry" description="How times are picked when you add or edit a session or set when you clock out, and how the times you start and stop at are recorded.">
         <Row title="Interval" description={settings.timeStep === 1 ? 'Any minute can be entered.' : `Times snap to ${settings.timeStep}-minute steps, like 08:00, 08:${String(settings.timeStep).padStart(2, '0')} and so on.`}>
           <Segmented
             size="sm"
@@ -868,6 +979,20 @@ export function SettingsPage() {
             value={String(settings.timeStep)}
             onChange={(v) => patch({ timeStep: Number(v) })}
             options={TIME_STEPS.map((n) => ({ value: String(n), label: n === 1 ? 'Any' : `${n} min` }))}
+          />
+        </Row>
+        <Row title="Round tracked times" description={ROUNDING_TEXT[settings.trackRounding](settings.timeStep === 1 ? 'minute' : `${settings.timeStep} minutes`)}>
+          <Segmented<TrackRounding>
+            size="sm"
+            label="Round tracked times"
+            value={settings.trackRounding}
+            onChange={(v) => patch({ trackRounding: v })}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'nearest', label: 'Nearest' },
+              { value: 'up', label: 'Up' },
+              { value: 'down', label: 'Down' }
+            ]}
           />
         </Row>
       </Section>
@@ -1219,7 +1344,7 @@ export function SettingsPage() {
         </nav>
         <div key={pane} className="rise flex min-w-0 flex-col gap-8">
           {pane === 'work' && work}
-          {pane === 'projects' && <ProjectsSection settings={settings} patch={patch} />}
+          {pane === 'projects' && <ProjectsSection settings={settings} patch={patch} patchHours={patchHours} />}
           {pane === 'auto' && (
             <>
               {auto}

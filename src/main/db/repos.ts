@@ -10,8 +10,12 @@ import {
   type SessionSource,
   type Settings
 } from '@shared/types'
-import { SessionError, sessionProblem } from '@shared/validate'
+import { SLACK_MS, SessionError, sessionProblem } from '@shared/validate'
 import { cleanPatch, readSettings } from '@shared/settings'
+import { migrateMonthlyHours } from '@shared/hours'
+
+/** Settings keys of the monthly hours before they became per project. */
+export const LEGACY_HOURS = ['monthlyHoursMin', 'monthlyHoursByProject', 'projectMonthlyMin']
 
 interface SessionRow {
   id: number
@@ -59,7 +63,10 @@ export function createRepos(db: DB) {
     // A running session elsewhere matters even when it lies outside this window.
     const open = sessions.current()
     if (open && open.id !== exceptId && !others.some((o) => o.id === open.id)) others.push(open)
-    const problem = sessionProblem(s, others, now)
+    // Rounding up puts a start or stop up to one interval ahead of now.
+    const st = settings.get()
+    const ahead = st.trackRounding === 'off' ? SLACK_MS : Math.max(SLACK_MS, st.timeStep * 60000)
+    const problem = sessionProblem(s, others, now, ahead)
     if (problem) throw new SessionError(problem)
   }
 
@@ -119,6 +126,11 @@ export function createRepos(db: DB) {
     remove(id: number): void {
       db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
     },
+    /** Latest end of a finished session; null when there is none. */
+    lastEnd(): number | null {
+      const r = db.prepare('SELECT MAX(end_ts) AS m FROM sessions WHERE end_ts IS NOT NULL').get() as { m: number | null }
+      return r.m
+    },
     firstStart(): number | null {
       const r = db.prepare('SELECT MIN(start_ts) AS m FROM sessions').get() as { m: number | null }
       return r.m
@@ -171,6 +183,8 @@ export function createRepos(db: DB) {
     get(): Settings {
       const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[]
       const stored: Record<string, unknown> = {}
+      const has = db.prepare("SELECT 1 FROM settings WHERE key = 'projectHours'").get()
+      if (has) stored.projectHours = true
       for (const r of rows) {
         try {
           stored[r.key] = JSON.parse(r.value)
@@ -190,6 +204,29 @@ export function createRepos(db: DB) {
         for (const [k, v] of Object.entries(clean)) ins.run(k, JSON.stringify(v))
       })()
       return settings.get()
+    },
+    /**
+     * Monthly hours used to be one total, per project, or off; now every project has its own, with
+     * a history. Turns the old keys into project hours and removes them. Runs at startup and after an import.
+     */
+    upgradeMonthlyHours(): void {
+      const rows = db.prepare(`SELECT key, value FROM settings WHERE key IN (${LEGACY_HOURS.map(() => '?').join(', ')})`).all(...LEGACY_HOURS) as { key: string; value: string }[]
+      if (!rows.length) return
+      const stored: Record<string, unknown> = {}
+      const has = db.prepare("SELECT 1 FROM settings WHERE key = 'projectHours'").get()
+      if (has) stored.projectHours = true
+      for (const row of rows) {
+        try {
+          stored[row.key] = JSON.parse(row.value)
+        } catch {
+          /* broken value: treated as off */
+        }
+      }
+      const next = migrateMonthlyHours(stored, projects.defaultId(), projects.list(false).map((p) => p.id))
+      db.transaction(() => {
+        if (next) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('projectHours', ?)").run(JSON.stringify(next))
+        db.prepare(`DELETE FROM settings WHERE key IN (${LEGACY_HOURS.map(() => '?').join(', ')})`).run(...LEGACY_HOURS)
+      })()
     }
   }
 

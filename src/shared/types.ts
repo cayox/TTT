@@ -1,4 +1,5 @@
 import type { ChangelogGroup } from './changelog'
+import type { TrackRounding } from './slots'
 
 export type SessionSource = 'manual' | 'wifi'
 
@@ -121,12 +122,12 @@ export interface Settings {
   startingBalance: number
   /** Name printed on exported timesheets. */
   exportName: string
-  /** Monthly hours from the work contract, in minutes; 0 = not tracked. */
-  monthlyHoursMin: number
-  /** Monthly hours are set per project (projectMonthlyMin) instead of as one total. */
-  monthlyHoursByProject: boolean
-  /** Project id -> monthly hours in minutes, used when monthlyHoursByProject is on. */
-  projectMonthlyMin: Record<string, number>
+  /**
+   * Project id -> its monthly hours from the work contract over time, oldest first. Required for
+   * every active project (0 h is allowed); a month's target is the sum of the hours in effect in
+   * that month, spread over its days like the weekly schedule.
+   */
+  projectHours: Record<string, { from: string | null; min: number }[]>
   /** First-run welcome flow finished or skipped. */
   onboarded: boolean
   /** Look for new releases on GitHub in the background. */
@@ -135,6 +136,8 @@ export interface Settings {
   skippedUpdate: string
   /** Minute interval offered when picking a time (1 = every minute). */
   timeStep: number
+  /** Round the times of starting and stopping (by hand or automatically) to timeStep. */
+  trackRounding: TrackRounding
   /** Watch the German break rules (ArbZG): remind about breaks, flag days that break them. */
   breakRules: boolean
   /** Take a missed legal break off the counted time, the way payroll does. */
@@ -191,13 +194,12 @@ export const DEFAULT_SETTINGS: Settings = {
   ssidProjects: {},
   startingBalance: 0,
   exportName: '',
-  monthlyHoursMin: 0,
-  monthlyHoursByProject: false,
-  projectMonthlyMin: {},
+  projectHours: {},
   onboarded: false,
   autoCheckUpdates: true,
   skippedUpdate: '',
   timeStep: 15,
+  trackRounding: 'off',
   breakRules: true,
   deductBreaks: false,
   idleMinutes: 15,

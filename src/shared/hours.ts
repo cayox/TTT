@@ -1,15 +1,16 @@
-import { addDays, dateKey, dayBalance, expectedMinutesForDay, projectTotals, startOfDay, workedMinutesByDay, type CountSettings } from './time'
-import type { DayOverride, Schedule, Session, Settings } from './types'
+import { addDays, dateKey, dayBalance, projectTotals, startOfDay, workedMinutesByDay, type CountSettings, type Targets } from './time'
+import type { Session } from './types'
 
 /**
  * Monthly hours from a work contract with flextime (Gleitzeit): the month's total is what counts,
  * spread over the days however you like. "Pace" is the share of the monthly hours due so far,
- * distributed like the weekly schedule, so being ahead or behind it is this month's flextime.
+ * distributed like the weekly schedule (see makeTargets), so being ahead or behind it is this
+ * month's flextime.
  */
 export interface MonthHours {
   /** 'YYYY-MM' */
   month: string
-  /** Hours due this month, in minutes (the sum of the project hours when split by project). */
+  /** Hours due this month, in minutes: the project hours, less days off that are not credited. */
   contractMin: number
   /** Counted so far (credited days count as their expected time). */
   countedMin: number
@@ -18,14 +19,12 @@ export interface MonthHours {
   workdaysLeft: number
   /** What each remaining workday needs to average to finish the month. */
   perWorkdayMin: number
-  /** What the weekly schedule adds up to for the whole month (a sensible default). */
-  scheduleMin: number
   /** Counted minus pace, for the days before today. */
   flexBeforeTodayMin: number
   /** Counted today, and today's share of the monthly hours. Flextime now = before + max(0, today - share). */
   todayCountedMin: number
   todayShareMin: number
-  /** Per project, when the hours are split by project. Counted is actual time on the project. */
+  /** Per project with monthly hours. Counted is actual time on the project. */
   projects: { projectId: number; contractMin: number; countedMin: number }[]
   /** Scheduled workdays before today this month. */
   workdaysPassed: number
@@ -55,7 +54,8 @@ function projection(days: { date: string; countedMin: number; expectedMin: numbe
 export interface MonthTotal {
   month: string
   countedMin: number
-  scheduleMin: number
+  /** The month's target from the monthly hours (the whole month, also while it is running). */
+  targetMin: number
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -63,51 +63,42 @@ const monthStart = (y: number, m: number): string => dateKey(new Date(y, m, 1).g
 
 interface Input {
   sessions: Session[]
-  schedule: Schedule
-  overrides: DayOverride[]
+  targets: Targets
   settings: CountSettings
   now: number
 }
 
-/** Counted and scheduled minutes per day for one month, only counting days up to today. */
+/** Counted and target minutes per day for one month, only counting days up to today. */
 function monthDays(o: Input, y: number, m: number, worked: Record<string, number>) {
-  const ov = new Map(o.overrides.map((x) => [x.date, x]))
   const today = dateKey(o.now)
   const first = monthStart(y, m)
   const next = monthStart(y, m + 1)
   const days: { date: string; countedMin: number; expectedMin: number }[] = []
   for (let d = first; d < next; d = addDays(d, 1)) {
-    const stat = dayBalance(d, worked[d] ?? 0, o.schedule, ov.get(d), o.settings)
-    days.push({ date: d, countedMin: d <= today ? stat.workedMin : 0, expectedMin: expectedMinutesForDay(d, o.schedule, ov.get(d), o.settings).expectedMin })
+    const t = o.targets(d)
+    days.push({ date: d, countedMin: d <= today ? dayBalance(d, worked[d] ?? 0, t).workedMin : 0, expectedMin: t.expectedMin })
   }
   return days
 }
 
-/** Progress through the monthly hours for the month containing `now`. projectMin (id -> minutes) splits them by project. */
-export function monthHours(o: Input & { contractMin: number; projectMin?: Record<string, number> | null }): MonthHours {
+/** Progress through the monthly hours for the month containing `now`. projectMin is project id -> monthly minutes. */
+export function monthHours(o: Input & { projectMin: Record<string, number> }): MonthHours {
   const d = new Date(o.now)
   const y = d.getFullYear()
   const m = d.getMonth()
   const today = dateKey(o.now)
   const days = monthDays(o, y, m, workedMinutesByDay(o.sessions, o.now, o.settings))
 
-  const split = o.projectMin ? Object.entries(o.projectMin).filter(([, v]) => v > 0) : null
-  const contractMin = split ? split.reduce((a, [, v]) => a + v, 0) : o.contractMin
+  const contractMin = days.reduce((a, x) => a + x.expectedMin, 0)
   const countedMin = days.reduce((a, x) => a + x.countedMin, 0)
-  const scheduleMin = days.reduce((a, x) => a + x.expectedMin, 0)
-
-  // Pace follows the schedule; without one, every calendar day carries the same share.
-  const weight = (x: { expectedMin: number }): number => (scheduleMin > 0 ? x.expectedMin : 1)
-  const totalWeight = scheduleMin > 0 ? scheduleMin : days.length
-  const share = (x: { expectedMin: number }): number => (contractMin * weight(x)) / totalWeight
 
   let workdaysLeft = 0
   let flexBeforeTodayMin = 0
   let todayCountedMin = 0
   let todayShareMin = 0
   for (const x of days) {
-    if (x.date < today) flexBeforeTodayMin += x.countedMin - share(x)
-    else if (x.date === today) ((todayCountedMin = x.countedMin), (todayShareMin = share(x)))
+    if (x.date < today) flexBeforeTodayMin += x.countedMin - x.expectedMin
+    else if (x.date === today) ((todayCountedMin = x.countedMin), (todayShareMin = x.expectedMin))
     if (x.date >= today && x.expectedMin > 0) workdaysLeft++
   }
   const remainingMin = Math.max(0, contractMin - countedMin)
@@ -121,11 +112,12 @@ export function monthHours(o: Input & { contractMin: number; projectMin?: Record
     remainingMin,
     workdaysLeft,
     perWorkdayMin: workdaysLeft ? remainingMin / workdaysLeft : remainingMin,
-    scheduleMin,
     flexBeforeTodayMin,
     todayCountedMin,
     todayShareMin,
-    projects: (split ?? []).map(([id, v]) => ({ projectId: Number(id), contractMin: v, countedMin: worked.get(Number(id)) ?? 0 })),
+    projects: Object.entries(o.projectMin)
+      .filter(([, v]) => v > 0)
+      .map(([id, v]) => ({ projectId: Number(id), contractMin: v, countedMin: worked.get(Number(id)) ?? 0 })),
     ...projection(days, today, contractMin, countedMin)
   }
 }
@@ -135,13 +127,110 @@ export function flexNow(h: Pick<MonthHours, 'flexBeforeTodayMin' | 'todayShareMi
   return h.flexBeforeTodayMin + Math.max(0, todayCountedMin - h.todayShareMin)
 }
 
-/** The monthly hours in effect: one total, or the sum over active projects when split by project. 0 = not tracked. */
-export function contractMinutes(s: Pick<Settings, 'monthlyHoursMin' | 'monthlyHoursByProject' | 'projectMonthlyMin'>, activeProjectIds: number[]): number {
-  if (!s.monthlyHoursByProject) return s.monthlyHoursMin
-  return activeProjectIds.reduce((a, id) => a + (s.projectMonthlyMin[String(id)] ?? 0), 0)
+/** A project's monthly hours from a month on: from null = since the start, else 'YYYY-MM'. */
+export interface HoursChange {
+  from: string | null
+  min: number
 }
 
-/** Counted and scheduled totals for the last `count` months, oldest first, current month last. */
+/** Project id -> its hour changes, oldest first. A project without changes has no hours set yet. */
+export type ProjectHours = Record<string, HoursChange[]>
+
+/** 'YYYY-MM' of an epoch ms. */
+export const monthOf = (ts: number): string => dateKey(ts).slice(0, 7)
+
+/** 'YYYY-MM' n months after `month`. */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(y, m - 1 + n, 1)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
+}
+
+/** Sorted oldest first (from the start first), one change per month (the later one wins). */
+export function normalizeChanges(list: HoursChange[]): HoursChange[] {
+  const by = new Map<string | null, number>()
+  for (const c of list) by.set(c.from, c.min)
+  return [...by.entries()]
+    .map(([from, min]) => ({ from, min }))
+    .sort((a, b) => (a.from === b.from ? 0 : a.from === null ? -1 : b.from === null ? 1 : a.from < b.from ? -1 : 1))
+}
+
+/** Monthly hours in effect in `month`; 0 before the first change. */
+export function hoursInMonth(changes: HoursChange[] | undefined, month: string): number {
+  let v = 0
+  for (const c of changes ?? []) if (c.from === null || c.from <= month) v = c.min
+  return v
+}
+
+/** The month's target: the monthly hours of the given projects (archived ones included: their hours end with a change to 0). */
+export function monthlyMinutes(hours: ProjectHours, month: string, projectIds: number[]): number {
+  return projectIds.reduce((a, id) => a + hoursInMonth(hours[String(id)], month), 0)
+}
+
+/** Whether any of the projects has monthly hours set; until one does, the weekly schedule is the target. */
+export function anyHoursSet(hours: ProjectHours, projectIds: number[]): boolean {
+  return projectIds.some((id) => (hours[String(id)]?.length ?? 0) > 0)
+}
+
+/** Active projects whose monthly hours are not set yet (0 h counts as set). Monthly hours are required. */
+export function projectsWithoutHours(hours: ProjectHours, activeProjectIds: number[]): number[] {
+  return activeProjectIds.filter((id) => !(hours[String(id)]?.length ?? 0))
+}
+
+/** Project id -> its monthly minutes in `month`, for the given projects that have hours set. */
+export function projectHoursIn(hours: ProjectHours, projectIds: number[], month: string): Record<string, number> {
+  return Object.fromEntries(projectIds.filter((id) => hours[String(id)]?.length).map((id) => [String(id), hoursInMonth(hours[String(id)], month)]))
+}
+
+/**
+ * Sets the hours in effect in `month`, correcting that value where it applies (earlier and later
+ * changes stay). Without any change yet, the hours apply from `startFrom` (null = since the start).
+ */
+export function setHoursAt(changes: HoursChange[] | undefined, month: string, min: number, startFrom: string | null = null): HoursChange[] {
+  const list = changes ?? []
+  let idx = -1
+  list.forEach((c, i) => {
+    if (c.from === null || c.from <= month) idx = i
+  })
+  if (idx === -1) return normalizeChanges([...list, { from: list.length ? month : startFrom, min }])
+  return list.map((c, i) => (i === idx ? { ...c, min } : c))
+}
+
+/** The hours end: 0 from `from` on, dropping any later changes. */
+export function endHours(changes: HoursChange[] | undefined, from: string): HoursChange[] {
+  return normalizeChanges([...(changes ?? []).filter((c) => c.from === null || c.from < from), { from, min: 0 }])
+}
+
+/** Undoes endHours: drops a final change to 0 that starts in `month` or later. */
+export function resumeHours(changes: HoursChange[] | undefined, month: string): HoursChange[] {
+  const list = changes ?? []
+  const last = list[list.length - 1]
+  return last && list.length > 1 && last.min === 0 && last.from !== null && last.from >= month ? list.slice(0, -1) : list
+}
+
+/**
+ * Monthly hours used to be one total, a map per project, or off; now every project has a history.
+ * Given the stored settings, returns the project hours to save, or null when there is nothing to
+ * upgrade. Only active projects get hours (archived ones did not count before either):
+ * - per project: each project with hours keeps them, since the start
+ * - one total: it moves to the default project, the other projects have to be set
+ * - off: none set, so every project asks for its hours
+ */
+export function migrateMonthlyHours(stored: Record<string, unknown>, defaultProjectId: number | null, activeProjectIds: number[]): ProjectHours | null {
+  if ('projectHours' in stored) return null
+  if (!['monthlyHoursMin', 'monthlyHoursByProject', 'projectMonthlyMin'].some((k) => k in stored)) return null
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, 744 * 60) : 0)
+  const out: ProjectHours = {}
+  if (stored.monthlyHoursByProject === true) {
+    const map = stored.projectMonthlyMin && typeof stored.projectMonthlyMin === 'object' ? (stored.projectMonthlyMin as Record<string, unknown>) : {}
+    for (const id of activeProjectIds) if (num(map[String(id)]) > 0) out[String(id)] = [{ from: null, min: num(map[String(id)]) }]
+  } else if (num(stored.monthlyHoursMin) > 0 && defaultProjectId !== null) {
+    out[String(defaultProjectId)] = [{ from: null, min: num(stored.monthlyHoursMin) }]
+  }
+  return out
+}
+
+/** Counted and target totals for the last `count` months, oldest first, current month last. */
 export function monthTotals(o: Input & { count: number }): MonthTotal[] {
   const d = new Date(o.now)
   const worked = workedMinutesByDay(o.sessions, o.now, o.settings)
@@ -152,7 +241,7 @@ export function monthTotals(o: Input & { count: number }): MonthTotal[] {
     out.push({
       month: `${at.getFullYear()}-${pad(at.getMonth() + 1)}`,
       countedMin: days.reduce((a, x) => a + x.countedMin, 0),
-      scheduleMin: days.reduce((a, x) => a + x.expectedMin, 0)
+      targetMin: days.reduce((a, x) => a + x.expectedMin, 0)
     })
   }
   return out

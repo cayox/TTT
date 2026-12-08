@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChartLineUp, Play, Plus, Timer, WifiHigh, WifiSlash, X } from '@phosphor-icons/react'
-import { BrandMark, Button, ColorPicker, Input, ProjectDot, Toggle, Wordmark, cx } from './ui'
+import { BrandMark, Button, ColorPicker, DurationField, Input, ProjectDot, Toggle, Wordmark, cx } from './ui'
 import { WeekEditor } from './WeekEditor'
 import { SETTINGS_CHANGED, isTyping, useTracker } from '../lib/tracker'
 import { errorText, useToast } from '../lib/toast'
 import { PROJECT_COLORS } from '../../../shared/types'
 import type { CurrentNetwork, LocationStatus, ProjectColor, Schedule, Settings } from '../../../shared/types'
 import { formatDurationLong } from '../../../shared/format'
+import { hoursInMonth, monthOf, setHoursAt } from '../../../shared/hours'
 
 /** Window event that reopens the welcome flow (Settings > General). */
 export const OPEN_ONBOARDING = 'ttt-onboarding'
@@ -24,7 +25,12 @@ interface DraftProject {
   id?: number
   name: string
   color: ProjectColor
+  /** Monthly hours in minutes; required (0 is fine), null = not set yet. */
+  hoursMin: number | null
 }
+
+/** A named project still needs its monthly hours. */
+const needsHours = (d: DraftProject): boolean => !!d.name.trim() && d.hoursMin === null
 
 function StepHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -39,7 +45,7 @@ function ScheduleStep({ schedule, setSchedule, weekStart, setWeekStart }: { sche
   return (
     <>
       <StepHeader title="What does your work week look like?">
-        TTT compares what you work with what you are expected to work, and keeps the difference as your overtime balance. Drag the bars or pick a preset.
+        Which days you work and how long, relative to each other. TTT spreads your monthly hours over the days this way, compares what you work with them and keeps the difference as your overtime balance. Drag the bars or pick a preset.
       </StepHeader>
       <WeekEditor schedule={schedule} onChange={setSchedule} weekStart={weekStart} onWeekStart={setWeekStart} />
     </>
@@ -55,18 +61,18 @@ function ProjectsStep({ drafts, setDrafts }: { drafts: DraftProject[]; setDrafts
   const edit = (i: number, p: Partial<DraftProject>): void => setDrafts(drafts.map((d, j) => (j === i ? { ...d, ...p } : d)))
   const add = (): void => {
     const used = new Set(drafts.map((d) => d.color))
-    setDrafts([...drafts, { name: '', color: PROJECT_COLORS.find((c) => !used.has(c)) ?? 'slate' }])
+    setDrafts([...drafts, { name: '', color: PROJECT_COLORS.find((c) => !used.has(c)) ?? 'slate', hoursMin: null }])
   }
   return (
     <>
       <StepHeader title="What are you working on?">
-        Every session belongs to a project, so you can see where your time went. One is enough to start; the first one is your default.
+        Every session belongs to a project, so you can see where your time went. Give each one the hours your contract sets per month; together they are your monthly target. One is enough to start; the first one is your default.
       </StepHeader>
       <ul className="flex flex-col gap-2.5">
         {drafts.map((d, i) => (
           <li key={i} className="flex items-center gap-3 rounded-xl border border-line bg-raised p-2.5 pl-3.5 shadow-card">
             <ProjectDot color={d.color} className="size-2.5" />
-            <div className="w-64">
+            <div className="w-48">
               <Input
                 ref={i === 0 ? firstInput : undefined}
                 aria-label={`Project ${i + 1} name`}
@@ -78,6 +84,10 @@ function ProjectsStep({ drafts, setDrafts }: { drafts: DraftProject[]; setDrafts
             </div>
             <ColorPicker label={`Color for ${d.name || `project ${i + 1}`}`} colors={PROJECT_COLORS} value={d.color} onChange={(c) => edit(i, { color: c })} />
             <span className="flex-1" />
+            <span className="flex items-center gap-2 text-xs text-muted">
+              <DurationField ariaLabel={`Monthly hours for ${d.name || `project ${i + 1}`} (hours:minutes)`} value={d.hoursMin} step={60} max={744 * 60} onChange={(m) => edit(i, { hoursMin: m })} />
+              <span className={cx(needsHours(d) && 'font-medium text-under')}>a month</span>
+            </span>
             {i === 0 ? (
               <span className="pr-2 text-[11px] text-faint">Default</span>
             ) : (
@@ -237,7 +247,8 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
   const total = schedule.reduce((a, b) => a + b, 0)
   const named = drafts.filter((d) => d.name.trim())
   const rows: { label: string; value: ReactNode }[] = [
-    { label: 'Work week', value: total ? formatDurationLong(total) : 'No expected hours' },
+    { label: 'Monthly hours', value: formatDurationLong(named.reduce((a, d) => a + (d.hoursMin ?? 0), 0)) || '0h' },
+    { label: 'Work week', value: total ? formatDurationLong(total) : 'No workdays' },
     {
       label: named.length > 1 ? 'Projects' : 'Project',
       value: (
@@ -283,7 +294,7 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
 function WelcomeStep() {
   const points = [
     { icon: Timer, title: 'One click to start', text: 'From the app, the menu bar, or a shortcut.' },
-    { icon: ChartLineUp, title: 'A running balance', text: 'Overtime and undertime against your own schedule, day by day.' },
+    { icon: ChartLineUp, title: 'A running balance', text: 'Overtime and undertime against your monthly hours, day by day.' },
     { icon: WifiHigh, title: 'Hands-free at the office', text: 'Starts and stops with your work Wi-Fi, if you want it to.' }
   ]
   return (
@@ -328,7 +339,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         const active = ps.filter((p) => !p.archived)
         const def = active.find((p) => p.id === s.defaultProjectId) ?? active[0]
         const ordered = def ? [def, ...active.filter((p) => p !== def)] : active
-        setDrafts(ordered.length ? ordered.map((p) => ({ id: p.id, name: p.name, color: p.color })) : [{ name: '', color: 'brass' }])
+        setDrafts(
+          ordered.length
+            ? ordered.map((p) => ({ id: p.id, name: p.name, color: p.color, hoursMin: s.projectHours[String(p.id)]?.length ? hoursInMonth(s.projectHours[String(p.id)], monthOf(Date.now())) : null }))
+            : [{ name: '', color: 'brass', hoursMin: null }]
+        )
       },
       (e) => toast.error("Couldn't load your settings", { description: errorText(e) })
     )
@@ -359,11 +374,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           saved.push({ ...d, name })
         } else {
           const p = await window.api['projects:add']({ name, color: d.color })
-          saved.push({ id: p.id, name: p.name, color: p.color })
+          saved.push({ id: p.id, name: p.name, color: p.color, hoursMin: d.hoursMin })
         }
       }
       setDrafts(saved)
-      if (saved[0]?.id) await saveSettings({ defaultProjectId: saved[0].id })
+      // The hours in effect now; earlier changes in their history stay as they are.
+      const fresh = await window.api['settings:get']()
+      const projectHours = { ...fresh.projectHours }
+      for (const d of saved) if (d.id && d.hoursMin !== null) projectHours[String(d.id)] = setHoursAt(projectHours[String(d.id)], monthOf(Date.now()), d.hoursMin)
+      setSettings({ ...settings, projectHours })
+      await saveSettings({ projectHours, ...(saved[0]?.id ? { defaultProjectId: saved[0].id } : {}) })
     } else if (id === 'auto') {
       const { autoTrack, workSsids, networkRouters, launchAtLogin } = settings
       await saveSettings({ autoTrack: autoTrack && workSsids.length > 0, workSsids, networkRouters, launchAtLogin })
@@ -400,7 +420,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   }
 
   const id = STEPS[step].id
-  const canContinue = id !== 'projects' || drafts.some((d) => d.name.trim())
+  const canContinue = id !== 'projects' || (drafts.some((d) => d.name.trim()) && !drafts.some(needsHours))
   const last = step === STEPS.length - 1
 
   // Enter continues, unless a field or button has focus and handles it itself.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { minuteOptions, nextSlot, snapClock } from './slots'
+import { minuteOptions, nextSlot, roundToStep, snapClock } from './slots'
 
 describe('time slots', () => {
   it('lists minutes on the grid', () => {
@@ -21,5 +21,26 @@ describe('time slots', () => {
     expect(nextSlot(at(17, 0), 15)).toBe(at(17, 0))
     expect(nextSlot(at(17, 0, 30), 15)).toBe(at(17, 15))
     expect(nextSlot(at(9, 2), 5)).toBe(at(9, 5))
+  })
+})
+
+describe('roundToStep', () => {
+  const at = (h: number, m: number, sec = 0): number => new Date(2026, 11, 8, h, m, sec).getTime()
+  it('rounds to the nearest slot, up or down', () => {
+    expect(roundToStep(at(8, 7), 15, 'nearest')).toBe(at(8, 0))
+    expect(roundToStep(at(8, 8), 15, 'nearest')).toBe(at(8, 15))
+    expect(roundToStep(at(8, 1), 15, 'up')).toBe(at(8, 15))
+    expect(roundToStep(at(8, 14), 15, 'down')).toBe(at(8, 0))
+    expect(roundToStep(at(8, 14), 30, 'up')).toBe(at(8, 30))
+  })
+  it('leaves the time alone when off', () => {
+    expect(roundToStep(at(8, 7, 42), 15, 'off')).toBe(at(8, 7, 42))
+  })
+  it('works on the minute, so seconds do not push a time up', () => {
+    expect(roundToStep(at(9, 0, 40), 15, 'up')).toBe(at(9, 0))
+    expect(roundToStep(at(9, 0, 40), 15, 'down')).toBe(at(9, 0))
+  })
+  it('rounds up past midnight into the next day', () => {
+    expect(roundToStep(at(23, 50), 15, 'up')).toBe(new Date(2026, 11, 9, 0, 0).getTime())
   })
 })

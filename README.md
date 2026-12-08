@@ -20,11 +20,11 @@
 ## What it does
 
 - **One click to start.** Start or pause from the window, the menu bar menu or <kbd>⌘</kbd><kbd>↩</kbd>. The menu bar ring fills up as you work through the day and shows a dot while the timer runs.
-- **A running overtime balance.** Set your expected hours per weekday. TTT keeps the difference between what you worked and what you were expected to work, day by day, including a balance you carry over from before.
+- **A running overtime balance.** Each project has the monthly hours from your contract; together they are your target. TTT spreads them over each month's workdays like your weekly schedule and keeps the difference between what you worked and that target, day by day, including a balance you carry over from before.
 - **Hands-free at the office.** Add your work Wi-Fi and TTT starts when you join it and stops a few minutes after you leave. If macOS hides the network name, TTT recognizes the network by its router. Places without their own Wi-Fi, like a client site, work by location instead.
 - **Projects.** Every session belongs to a project, so you can see where the time went, today and over any range.
 - **Days off.** Mark vacation, sick days and holidays in History. Credited days count as a full workday, so they never leave a deficit.
-- **Monthly hours with flextime.** Enter the hours from your contract, in total or per project. With flextime (Gleitzeit) TTT shows what is left this month, what each remaining workday needs, and how far ahead or behind you are.
+- **Monthly hours with flextime.** With flextime (Gleitzeit) TTT shows what is left this month, what each remaining workday needs, and how far ahead or behind you are. Timesheets count against the same monthly hours.
 - **Breaks done right.** TTT knows the German break rules (30 min after 6 h, 45 after 9 h, at most 10 h a day), reminds you, plans the break into your finish time and flags days that miss it. It can also deduct a missed break, the way payroll does.
 - **No phantom hours.** Away from your Mac for a while, or the lid closed with the timer running? TTT asks when you are back whether that was work. A session left running all night is caught and ended when you were last there.
 - **Smart nudges.** Notifications when your hours are done, a break is due or a planned clock-out is near; workdays you forgot to track; your usual project for this time of day; when you will finish your monthly hours at your current pace.

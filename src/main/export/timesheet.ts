@@ -89,7 +89,7 @@ export function timesheetHtml(r: MonthReport): string {
 
   <section class="summary">
     <div><span>Worked</span><b class="num">${formatDuration(r.countedMin)}</b></div>
-    <div><span>Target</span><b class="num">${formatDuration(r.expectedMin)}</b></div>
+    <div><span>Monthly hours</span><b class="num">${formatDuration(r.monthTargetMin)}</b></div>
     <div><span>This month</span><b class="num ${signClass(r.deltaMin)}">${formatDelta(r.deltaMin)}</b></div>
     <div><span>Balance</span><b class="num ${signClass(r.balanceAtEnd)}">${formatDelta(r.balanceAtEnd)}</b></div>
   </section>
@@ -110,7 +110,7 @@ export function timesheetHtml(r: MonthReport): string {
     <div><div class="line"></div><p>Date, signature supervisor</p></div>
   </section>
 
-  <footer>Balance includes any starting balance and all tracked time up to the end of ${esc(r.title)}.${
+  <footer>The monthly hours are spread over the workdays like the weekly schedule. Balance includes any starting balance and all tracked time up to the end of ${esc(r.title)}.${
     r.roundMin > 1 ? ` Times are rounded to ${r.roundMin} minutes.` : ''
   }${r.breakIssues ? ` ${r.breakIssues} ${r.breakIssues === 1 ? 'day does' : 'days do'} not meet the break rules of the German Working Hours Act (ArbZG §3, §4).` : ''} Created with TTT, the Time Tracking Tool.</footer>
 </body></html>`

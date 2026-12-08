@@ -1,30 +1,40 @@
 import { describe, expect, it } from 'vitest'
-import { flexNow, monthHours, monthTotals } from './hours'
+import {
+  endHours, flexNow, hoursInMonth, migrateMonthlyHours, monthHours, monthTotals, monthlyMinutes, normalizeChanges,
+  projectsWithoutHours, resumeHours, setHoursAt, type HoursChange
+} from './hours'
+import { makeTargets } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
 
 // September 2026 starts on a Tuesday: 22 weekdays.
 const t = (d: number, h: number, m = 8): number => new Date(2026, m, d, h).getTime()
 const s = (id: number, a: number, b: number | null, projectId = 1): Session => ({ id, startTs: a, endTs: b, source: 'manual', note: '', projectId })
-const base = {
-  schedule: [480, 480, 480, 480, 480, 0, 0],
-  overrides: [{ date: '2026-09-03', kind: 'vacation' as const, expectedMinutes: null }],
-  settings: DEFAULT_SETTINGS
-}
+const overrides = [{ date: '2026-09-03', kind: 'vacation' as const, expectedMinutes: null }]
+const schedule = [480, 480, 480, 480, 480, 0, 0]
+/** monthHours input for monthly hours of `monthlyMin`, all on project 1 unless split. */
+const base = (monthlyMin: number, projectMin: Record<string, number> = { '1': monthlyMin }) => ({
+  targets: makeTargets({ schedule, overrides, settings: DEFAULT_SETTINGS, monthlyMin }),
+  settings: DEFAULT_SETTINGS,
+  projectMin
+})
 
 describe('monthHours', () => {
   it('counts worked and credited time, and spreads the rest over remaining workdays', () => {
-    const h = monthHours({ ...base, contractMin: 160 * 60, sessions: [s(1, t(1, 9), t(1, 17)), s(2, t(2, 9), t(2, 13))], now: t(19, 18) })
-    expect(h).toMatchObject({ month: '2026-09', contractMin: 9600, countedMin: 1200, remainingMin: 8400, workdaysLeft: 8, scheduleMin: 22 * 480 })
-    expect(h.perWorkdayMin).toBe(1050)
+    const h = monthHours({ ...base(160 * 60), sessions: [s(1, t(1, 9), t(1, 17)), s(2, t(2, 9), t(2, 13))], now: t(19, 18) })
+    // 160 h over 22 workdays: the credited vacation day counts as its share.
+    const share = base(160 * 60).targets('2026-09-03').expectedMin
+    expect(share).toBe(437)
+    expect(h).toMatchObject({ month: '2026-09', contractMin: 9600, workdaysLeft: 8, countedMin: 480 + 240 + share })
+    expect(h.perWorkdayMin).toBe((9600 - 720 - share) / 8)
   })
   it('measures flextime against the schedule-shaped pace', () => {
     // Contract equals the schedule, so each workday's share is 8h. Days 1-2 worked 12h, day 3 credited 8h, 11 more workdays before the 19th.
-    const h = monthHours({ ...base, contractMin: 22 * 480, sessions: [s(1, t(1, 9), t(1, 17)), s(2, t(2, 9), t(2, 13))], now: t(19, 18) })
+    const h = monthHours({ ...base(22 * 480), sessions: [s(1, t(1, 9), t(1, 17)), s(2, t(2, 9), t(2, 13))], now: t(19, 18) })
     expect(h.flexBeforeTodayMin).toBeCloseTo(1200 - 14 * 480)
     expect(h.todayShareMin).toBe(0) // Saturday
   })
   it('does not count a day in progress as behind', () => {
-    const h = monthHours({ ...base, contractMin: 22 * 480, sessions: [s(1, t(21, 9), t(21, 12))], now: t(21, 12) })
+    const h = monthHours({ ...base(22 * 480), sessions: [s(1, t(21, 9), t(21, 12))], now: t(21, 12) })
     expect(h.todayCountedMin).toBe(180)
     expect(h.todayShareMin).toBe(480)
     expect(flexNow(h, 180)).toBe(h.flexBeforeTodayMin)
@@ -32,9 +42,7 @@ describe('monthHours', () => {
   })
   it('splits by project and totals the project hours', () => {
     const h = monthHours({
-      ...base,
-      contractMin: 0,
-      projectMin: { '1': 80 * 60, '2': 40 * 60, '3': 0 },
+      ...base(120 * 60, { '1': 80 * 60, '2': 40 * 60, '3': 0 }),
       sessions: [s(1, t(1, 9), t(1, 17), 1), s(2, t(2, 9), t(2, 11), 2)],
       now: t(19, 18)
     })
@@ -47,11 +55,66 @@ describe('monthHours', () => {
 })
 
 describe('monthTotals', () => {
-  it('returns the last months oldest first with schedule totals', () => {
-    const out = monthTotals({ ...base, sessions: [s(1, t(10, 9, 7), t(10, 17, 7)), s(2, t(1, 9), t(1, 17))], now: t(19, 18), count: 2 })
-    expect(out).toEqual([
-      { month: '2026-08', countedMin: 480, scheduleMin: 21 * 480 },
-      { month: '2026-09', countedMin: 480 + 480, scheduleMin: 22 * 480 }
+  it('returns the last months oldest first, each against the monthly hours', () => {
+    const out = monthTotals({ ...base(30 * 60), sessions: [s(1, t(10, 9, 7), t(10, 17, 7)), s(2, t(1, 9), t(1, 17))], now: t(19, 18), count: 2 })
+    expect(out.map((m) => m.month)).toEqual(['2026-08', '2026-09'])
+    expect(out[0]).toEqual({ month: '2026-08', countedMin: 480, targetMin: 30 * 60 })
+    // September counts the credited vacation day as its share of the 30 h (1800 / 22, rounded up for the first days).
+    expect(out[1]).toEqual({ month: '2026-09', countedMin: 480 + 82, targetMin: 30 * 60 })
+  })
+})
+
+describe('projectsWithoutHours', () => {
+  it('lists active projects without hours; 0 h counts as set', () => {
+    expect(projectsWithoutHours({ '1': [{ from: null, min: 600 }], '2': [{ from: null, min: 0 }], '9': [] }, [1, 2, 3, 9])).toEqual([3, 9])
+  })
+})
+
+describe('hours history', () => {
+  const h: HoursChange[] = [
+    { from: null, min: 1800 },
+    { from: '2027-03', min: 2400 }
+  ]
+  it('uses the hours in effect in each month', () => {
+    expect(hoursInMonth(h, '2026-01')).toBe(1800)
+    expect(hoursInMonth(h, '2027-02')).toBe(1800)
+    expect(hoursInMonth(h, '2027-03')).toBe(2400)
+    expect(hoursInMonth([{ from: '2026-12', min: 600 }], '2026-11')).toBe(0) // a new project starts later
+  })
+  it('sums the projects for a month', () => {
+    expect(monthlyMinutes({ '1': h, '2': [{ from: '2027-01', min: 600 }] }, '2027-03', [1, 2])).toBe(3000)
+  })
+  it('corrects the value in effect, keeping the rest of the history', () => {
+    expect(setHoursAt(h, '2026-12', 1500)).toEqual([{ from: null, min: 1500 }, h[1]])
+    expect(setHoursAt(h, '2027-05', 2000)).toEqual([h[0], { from: '2027-03', min: 2000 }])
+    expect(setHoursAt(undefined, '2026-12', 900)).toEqual([{ from: null, min: 900 }])
+    expect(setHoursAt(undefined, '2026-12', 900, '2026-12')).toEqual([{ from: '2026-12', min: 900 }])
+  })
+  it('ends hours and resumes them', () => {
+    const ended = endHours(h, '2027-01')
+    expect(ended).toEqual([{ from: null, min: 1800 }, { from: '2027-01', min: 0 }])
+    expect(resumeHours(ended, '2027-01')).toEqual([{ from: null, min: 1800 }])
+  })
+  it('sorts and keeps one change per month', () => {
+    expect(normalizeChanges([{ from: '2027-03', min: 1 }, { from: null, min: 2 }, { from: '2027-03', min: 3 }])).toEqual([
+      { from: null, min: 2 },
+      { from: '2027-03', min: 3 }
     ])
+  })
+})
+
+describe('migrateMonthlyHours', () => {
+  it('moves one total to the default project, since the start', () => {
+    expect(migrateMonthlyHours({ monthlyHoursMin: 1800, monthlyHoursByProject: false, projectMonthlyMin: { '2': 600 } }, 1, [1, 2])).toEqual({ '1': [{ from: null, min: 1800 }] })
+  })
+  it('keeps per-project hours of active projects', () => {
+    expect(migrateMonthlyHours({ monthlyHoursByProject: true, projectMonthlyMin: { '1': 600, '2': 0, '3': 300 } }, 1, [1, 2])).toEqual({ '1': [{ from: null, min: 600 }] })
+  })
+  it('clears hours that were switched off, so every project asks for them', () => {
+    expect(migrateMonthlyHours({ monthlyHoursMin: 0, projectMonthlyMin: { '1': 600 } }, 1, [1])).toEqual({})
+  })
+  it('does nothing once migrated', () => {
+    expect(migrateMonthlyHours({ projectHours: {}, monthlyHoursMin: 600 }, 1, [1])).toBeNull()
+    expect(migrateMonthlyHours({}, 1, [1])).toBeNull()
   })
 })

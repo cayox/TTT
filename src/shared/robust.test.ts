@@ -67,6 +67,10 @@ describe('sessionProblem', () => {
     expect(sessionProblem({ startTs: at(15) - 25 * H, endTs: at(15) }, [], now)).toMatch(/24 hours/)
     expect(sessionProblem({ startTs: NaN, endTs: null }, [], now)).toMatch(/start/)
   })
+  it('allows a time up to the given lead ahead of now, for rounded-up stops', () => {
+    expect(sessionProblem({ startTs: at(15), endTs: at(18, 15) }, others, now)).toMatch(/future/)
+    expect(sessionProblem({ startTs: at(15), endTs: at(18, 15) }, others, now, 15 * 60000)).toBeNull()
+  })
   it('allows only one running session and checks it against later ones', () => {
     expect(sessionProblem({ startTs: at(15), endTs: null }, [s(3, at(9), null)], now)).toMatch(/already running/)
     expect(sessionProblem({ startTs: at(13, 30), endTs: null }, others, now)).toMatch(/overlaps/)

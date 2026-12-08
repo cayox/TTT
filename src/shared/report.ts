@@ -1,7 +1,7 @@
-import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex } from './time'
+import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex, type Targets } from './time'
 import { formatClock, formatDelta, formatDuration } from './format'
 import { breakDeduction, checkBreaks } from './breaks'
-import type { DayKind, DayOverride, Project, ProjectColor, Schedule, Session, Settings } from './types'
+import type { DayKind, DayOverride, Project, ProjectColor, Session, Settings } from './types'
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -47,7 +47,10 @@ export interface MonthReport {
   days: ReportDay[]
   trackedMin: number
   countedMin: number
+  /** Target of the days so far (the whole month once it is over). */
   expectedMin: number
+  /** Target of the whole month from the monthly hours, also while the month is running. */
+  monthTargetMin: number
   deltaMin: number
   byProject: { name: string | null; color: ProjectColor | null; minutes: number }[]
   /** Running balance at the end of the month (or today), starting balance included. */
@@ -81,7 +84,9 @@ export function buildMonthReport(o: {
   year: number
   month: number
   sessions: Session[]
-  schedule: Schedule
+  /** Daily targets from the monthly hours (see makeTargets). */
+  targets: Targets
+  /** Days off in the month, for their labels. */
   overrides: DayOverride[]
   settings: Pick<Settings, 'creditKinds' | 'exportName'> & Partial<Pick<Settings, 'deductBreaks' | 'breakRules' | 'exportRoundMin'>>
   projects: Project[]
@@ -97,6 +102,7 @@ export function buildMonthReport(o: {
   const byProject = new Map<string | null, number>()
   const days: ReportDay[] = []
   const step = o.settings.exportRoundMin ?? 0
+  let monthTargetMin = 0
 
   for (let d = first; d < next; d = addDays(d, 1)) {
     const a = startOfDay(d)
@@ -118,7 +124,9 @@ export function buildMonthReport(o: {
     const trackedMin = check.workedMin
     const deductedMin = o.settings.deductBreaks ? breakDeduction(check.workedMin, check.breakMin) : 0
     const future = d > today
-    const stat = dayBalance(d, trackedMin - deductedMin, o.schedule, ov.get(d), o.settings)
+    const target = o.targets(d)
+    monthTargetMin += target.expectedMin
+    const stat = dayBalance(d, trackedMin - deductedMin, target)
     days.push({
       date: d,
       weekday: weekdayIndex(d),
@@ -146,6 +154,7 @@ export function buildMonthReport(o: {
     trackedMin: sum((d) => d.trackedMin),
     countedMin: sum((d) => d.countedMin),
     expectedMin: sum((d) => d.expectedMin),
+    monthTargetMin,
     deltaMin: sum((d) => d.deltaMin),
     byProject: [...byProject.entries()].map(([name, minutes]) => ({ name, color: name !== null ? (colors.get(name) ?? null) : null, minutes })).sort((x, y) => y.minutes - x.minutes),
     balanceAtEnd: o.balanceAtEnd,
@@ -183,7 +192,7 @@ export function whatsappText(r: MonthReport): string {
   }
 
   lines.push('')
-  lines.push(`*Worked:* ${formatDuration(r.countedMin)} of ${formatDuration(r.expectedMin)}`)
+  lines.push(`*Worked:* ${formatDuration(r.countedMin)} of ${formatDuration(r.monthTargetMin)}`)
   lines.push(`*This month:* ${formatDelta(r.deltaMin)}`)
   lines.push(`*Balance:* ${formatDelta(r.balanceAtEnd)}`)
   const named = r.byProject.filter((p) => p.minutes >= 1)

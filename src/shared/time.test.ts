@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addDays, dateKey, dayBalance, expectedMinutesForDay, rangeStats, splitSessionsByDay,
+  addDays, dateKey, dayBalance, makeTargets, rangeStats, scheduledMinutesForDay, splitSessionsByDay,
   projectTotals, startOfDay, totalBalance, weekdayIndex, weeklyTotals, workedMinutesByDay
 } from './time'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from './format'
-import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS, type Session } from './types'
+import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS, type DayOverride, type Session } from './types'
 
 const t = (y: number, m: number, d: number, h = 0, mi = 0): number => new Date(y, m - 1, d, h, mi).getTime()
 const sess = (start: number, end: number | null, id = 1): Session => ({ id, startTs: start, endTs: end, source: 'manual', note: '', projectId: null })
 const S = DEFAULT_SETTINGS
+/** Targets straight from the schedule (no monthly hours). */
+const sched = (overrides: DayOverride[] = []) => makeTargets({ schedule: DEFAULT_SCHEDULE, overrides, settings: S, monthlyMin: 0 })
 
 describe('date helpers', () => {
   it('dateKey / startOfDay / addDays / weekday', () => {
@@ -59,24 +61,24 @@ describe('expected / balance', () => {
   const mon = '2026-09-14'
   const sat = '2026-09-19'
   it('schedule and no override', () => {
-    expect(expectedMinutesForDay(mon, DEFAULT_SCHEDULE, null, S).expectedMin).toBe(480)
-    expect(expectedMinutesForDay(sat, DEFAULT_SCHEDULE, undefined, S).expectedMin).toBe(0)
+    expect(scheduledMinutesForDay(mon, DEFAULT_SCHEDULE, null, S).expectedMin).toBe(480)
+    expect(scheduledMinutesForDay(sat, DEFAULT_SCHEDULE, undefined, S).expectedMin).toBe(0)
   })
   it('credited vacation: worked = expected, delta 0', () => {
-    const d = dayBalance(mon, 0, DEFAULT_SCHEDULE, { date: mon, kind: 'vacation', expectedMinutes: null }, S)
+    const d = dayBalance(mon, 0, scheduledMinutesForDay(mon, DEFAULT_SCHEDULE, { date: mon, kind: 'vacation', expectedMinutes: null }, S))
     expect(d).toMatchObject({ workedMin: 480, expectedMin: 480, deltaMin: 0, credited: true })
   })
   it('credited vacation with extra work gives overtime', () => {
-    const d = dayBalance(mon, 600, DEFAULT_SCHEDULE, { date: mon, kind: 'holiday', expectedMinutes: null }, S)
+    const d = dayBalance(mon, 600, scheduledMinutesForDay(mon, DEFAULT_SCHEDULE, { date: mon, kind: 'holiday', expectedMinutes: null }, S))
     expect(d.deltaMin).toBe(120)
   })
   it('non-credited kind: expected 0', () => {
     const s = { ...S, creditKinds: [] }
-    const d = dayBalance(mon, 0, DEFAULT_SCHEDULE, { date: mon, kind: 'sick', expectedMinutes: null }, s)
+    const d = dayBalance(mon, 0, scheduledMinutesForDay(mon, DEFAULT_SCHEDULE, { date: mon, kind: 'sick', expectedMinutes: null }, s))
     expect(d).toMatchObject({ expectedMin: 0, workedMin: 0, deltaMin: 0, credited: false })
   })
   it('custom expectedMinutes replaces', () => {
-    const d = dayBalance(mon, 200, DEFAULT_SCHEDULE, { date: mon, kind: 'custom', expectedMinutes: 240 }, S)
+    const d = dayBalance(mon, 200, scheduledMinutesForDay(mon, DEFAULT_SCHEDULE, { date: mon, kind: 'custom', expectedMinutes: 240 }, S))
     expect(d).toMatchObject({ expectedMin: 240, workedMin: 200, deltaMin: -40 })
   })
 })
@@ -90,7 +92,7 @@ describe('rangeStats', () => {
   ]
   const overrides = [{ date: '2026-09-16', kind: 'vacation' as const, expectedMinutes: null }]
   it('all: excludes days before first and after today', () => {
-    const r = rangeStats('all', sessions, DEFAULT_SCHEDULE, overrides, S, now, first)
+    const r = rangeStats('all', sessions, sched(overrides), S, now, first)
     expect(r.days.map((d) => d.date)).toEqual(['2026-09-14', '2026-09-15', '2026-09-16', '2026-09-17', '2026-09-18'])
     expect(r.totalWorked).toBe(540 + 360 + 480)
     expect(r.totalExpected).toBe(5 * 480)
@@ -100,20 +102,20 @@ describe('rangeStats', () => {
     expect(r.bestDay?.date).toBe('2026-09-14')
     expect(r.longestStreak).toBe(3)
     expect(r.avgWorkedPerWorkday).toBe((540 + 360 + 0 + 0) / 4)
-    expect(totalBalance(sessions, DEFAULT_SCHEDULE, overrides, S, now, first)).toBe(r.balance)
+    expect(totalBalance(sessions, sched(overrides), S, now, first)).toBe(r.balance)
   })
   it('7d has 7 days ending today', () => {
-    const r = rangeStats('7d', sessions, DEFAULT_SCHEDULE, overrides, S, now, first)
+    const r = rangeStats('7d', sessions, sched(overrides), S, now, first)
     expect(r.days).toHaveLength(7)
     expect(r.days[6].date).toBe('2026-09-18')
-    expect(rangeStats('1y', [], DEFAULT_SCHEDULE, [], S, now, null).days).toHaveLength(365)
+    expect(rangeStats('1y', [], sched(), S, now, null).days).toHaveLength(365)
   })
   it('empty data', () => {
-    const r = rangeStats('all', [], DEFAULT_SCHEDULE, [], S, now, null)
+    const r = rangeStats('all', [], sched(), S, now, null)
     expect(r).toMatchObject({ days: [], totalWorked: 0, balance: 0, bestDay: null, longestStreak: 0, avgWorkedPerWorkday: 0 })
   })
   it('weeklyTotals groups by week start', () => {
-    const r = rangeStats('all', sessions, DEFAULT_SCHEDULE, [], S, t(2026, 9, 21, 12), first)
+    const r = rangeStats('all', sessions, sched(), S, t(2026, 9, 21, 12), first)
     const mon = weeklyTotals(r.days, 0)
     expect(mon.map((w) => w.weekStart)).toEqual(['2026-09-14', '2026-09-21'])
     expect(mon[0].workedMin).toBe(900)
@@ -148,5 +150,63 @@ describe('projectTotals', () => {
       { projectId: 2, minutes: 60 },
       { projectId: null, minutes: 30 }
     ])
+  })
+})
+
+describe('makeTargets', () => {
+  // November 2026: Sunday 1st to Monday 30th, 21 workdays.
+  const nov = (d: number) => `2026-11-${String(d).padStart(2, '0')}`
+  const sum = (tg: ReturnType<typeof makeTargets>) => {
+    let total = 0
+    for (let d = 1; d <= 30; d++) total += tg(nov(d)).expectedMin
+    return total
+  }
+  it('spreads the monthly hours over the workdays like the schedule', () => {
+    const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: S, monthlyMin: 30 * 60 })
+    expect(sum(tg)).toBe(30 * 60)
+    // 1800 / 21 = 85.7: whole minutes, the remainder going to the first workdays.
+    expect(tg(nov(2)).expectedMin).toBe(86)
+    expect(tg(nov(30)).expectedMin).toBe(85)
+    expect(tg(nov(1)).expectedMin).toBe(0)
+  })
+  it('weights longer days more', () => {
+    const tg = makeTargets({ schedule: [600, 300, 300, 300, 300, 0, 0], overrides: [], settings: S, monthlyMin: 30 * 60 })
+    expect(sum(tg)).toBe(30 * 60)
+    expect(Math.abs(tg(nov(2)).expectedMin - 2 * tg(nov(3)).expectedMin)).toBeLessThanOrEqual(2)
+  })
+  it('credits a day off with its share; one not credited expects nothing', () => {
+    const ov: DayOverride[] = [
+      { date: nov(2), kind: 'vacation', expectedMinutes: null },
+      { date: nov(3), kind: 'sick', expectedMinutes: null }
+    ]
+    const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: ov, settings: { ...S, creditKinds: ['vacation'] }, monthlyMin: 30 * 60 })
+    expect(tg(nov(2))).toEqual({ expectedMin: 86, credited: true })
+    expect(tg(nov(3))).toEqual({ expectedMin: 0, credited: false })
+    expect(sum(tg)).toBe(1800 - 86)
+  })
+  it('a custom day expects exactly its minutes', () => {
+    const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [{ date: nov(7), kind: 'custom', expectedMinutes: 120 }], settings: S, monthlyMin: 30 * 60 })
+    expect(tg(nov(7)).expectedMin).toBe(120)
+  })
+  it('without workdays in the schedule, every calendar day carries the same share', () => {
+    const tg = makeTargets({ schedule: [0, 0, 0, 0, 0, 0, 0], overrides: [], settings: S, monthlyMin: 30 * 60 })
+    expect(tg(nov(1)).expectedMin).toBe(60)
+    expect(sum(tg)).toBe(30 * 60)
+  })
+  it('follows hours that change from one month to the next', () => {
+    const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: S, monthlyMin: (m) => (m < '2026-11' ? 21 * 60 : 30 * 60) })
+    expect(sum(tg)).toBe(30 * 60)
+    expect(tg('2026-10-01').expectedMin).toBe(58) // 22 workdays share 21 h: 57.3, the first ones round up
+    // An explicit 0 h month expects nothing, unlike having no hours at all.
+    expect(makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: S, monthlyMin: () => 0 })(nov(2)).expectedMin).toBe(0)
+  })
+  it('without monthly hours, the schedule is the target', () => {
+    expect(sched()(nov(2)).expectedMin).toBe(480)
+  })
+  it('the balance runs against the monthly hours', () => {
+    // 30 h in November, worked 90 min every workday up to Friday 6th (5 workdays).
+    const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: S, monthlyMin: 30 * 60 })
+    const sessions = [2, 3, 4, 5, 6].map((d, i) => sess(t(2026, 11, d, 9), t(2026, 11, d, 10, 30), i + 1))
+    expect(totalBalance(sessions, tg, S, t(2026, 11, 6, 20), t(2026, 11, 2, 9))).toBe(5 * (90 - 86))
   })
 })

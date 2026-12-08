@@ -2,14 +2,17 @@ import { BrowserWindow, ShareMenu, app, clipboard, dialog, shell } from 'electro
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Repos } from '../db/repos'
-import { addDays, dateKey, startOfDay, totalBalance } from '@shared/time'
+import { addDays, dateKey, startOfDay, totalBalance, type Targets } from '@shared/time'
 import { buildMonthReport, whatsappText, type MonthReport } from '@shared/report'
 import { reportCsv, reportIcs } from '@shared/data'
 import { timesheetHtml } from './timesheet'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
-export function createExporter(r: Repos, statsInput: () => { first: number | null; overrides: ReturnType<Repos['overrides']['list']>; sessions: ReturnType<Repos['sessions']['list']> }) {
+export function createExporter(
+  r: Repos,
+  statsInput: () => { first: number | null; overrides: ReturnType<Repos['overrides']['list']>; targets: Targets; sessions: ReturnType<Repos['sessions']['list']> }
+) {
   let lastPdf: string | null = null
 
   function report(year: number, month: number): MonthReport {
@@ -17,16 +20,15 @@ export function createExporter(r: Repos, statsInput: () => { first: number | nul
     const first = `${year}-${pad(month + 1)}-01`
     const next = dateKey(new Date(year, month + 1, 1).getTime())
     const settings = r.settings.get()
-    const schedule = r.schedule.get()
     const all = statsInput()
     // Balance as of the end of this month (or now, for the current month).
     const asOf = Math.min(now, startOfDay(next) - 1)
-    const balanceAtEnd = settings.startingBalance + totalBalance(all.sessions, schedule, all.overrides, settings, asOf, all.first)
+    const balanceAtEnd = settings.startingBalance + totalBalance(all.sessions, all.targets, settings, asOf, all.first)
     return buildMonthReport({
       year,
       month,
       sessions: r.sessions.list(startOfDay(addDays(first, -1)), startOfDay(next)),
-      schedule,
+      targets: all.targets,
       overrides: r.overrides.list(first, addDays(next, -1)),
       settings,
       projects: r.projects.list(),

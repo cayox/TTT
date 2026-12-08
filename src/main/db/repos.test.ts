@@ -86,3 +86,48 @@ describe('projects', () => {
     expect(r.sessions.list(0, 10).find((x) => x.id === s.id)?.projectId).toBeNull()
   })
 })
+
+describe('monthly hours upgrade', () => {
+  // Old installs stored keys that today's settings no longer accept.
+  const raw = (key: string, value: unknown): void => {
+    db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(value))
+  }
+  let db: ReturnType<typeof openDb>
+  beforeEach(() => {
+    db = openDb(':memory:')
+    r = createRepos(db)
+  })
+  it('moves one total to the default project and drops the old keys', () => {
+    const extra = r.projects.add({ name: 'Side', color: 'sage' })
+    raw('monthlyHoursMin', 1800)
+    raw('monthlyHoursByProject', false)
+    raw('projectMonthlyMin', { [String(extra.id)]: 600 })
+    r.settings.upgradeMonthlyHours()
+    const def = r.projects.defaultId()!
+    expect(r.settings.get().projectHours).toEqual({ [String(def)]: [{ from: null, min: 1800 }] })
+    expect(db.prepare("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'monthlyHours%'").get()).toEqual({ n: 0 })
+  })
+  it('keeps hours that were already per project', () => {
+    raw('monthlyHoursByProject', true)
+    raw('projectMonthlyMin', { '1': 600 })
+    r.settings.upgradeMonthlyHours()
+    expect(r.settings.get().projectHours).toEqual({ '1': [{ from: null, min: 600 }] })
+    expect(db.prepare("SELECT COUNT(*) AS n FROM settings WHERE key = 'projectMonthlyMin'").get()).toEqual({ n: 0 })
+  })
+  it('saves and cleans up a history', () => {
+    r.settings.set({ projectHours: { '1': [{ from: '2027-03', min: 2400 }, { from: null, min: 1800 }] } })
+    expect(r.settings.get().projectHours['1']).toEqual([{ from: null, min: 1800 }, { from: '2027-03', min: 2400 }])
+    expect(() => r.settings.set({ projectHours: { '1': [{ from: '2027-13', min: 60 }] } })).toThrow()
+  })
+})
+
+describe('rounded tracking', () => {
+  it('accepts a stop up to one interval ahead only while rounding is on', () => {
+    const now = Date.now()
+    const s = { startTs: now - 3600000, endTs: now + 10 * 60000, source: 'manual' as const }
+    expect(() => r.sessions.add(s)).toThrow(/future/)
+    r.settings.set({ trackRounding: 'up', timeStep: 15 })
+    expect(r.sessions.add(s).endTs).toBe(s.endTs)
+    expect(r.sessions.lastEnd()).toBe(s.endTs)
+  })
+})

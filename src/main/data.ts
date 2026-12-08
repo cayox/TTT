@@ -2,7 +2,7 @@ import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { copyFileSync, existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DB } from './db'
-import type { Repos } from './db/repos'
+import { LEGACY_HOURS, type Repos } from './db/repos'
 import { backup, dailyBackup, listBackups } from './db/backup'
 import type { BackupInfo } from '@shared/types'
 import { parseDump, sessionsCsv, type DataDump } from '@shared/data'
@@ -58,7 +58,11 @@ export function createDataTools(o: {
       for (const x of d.overrides) ov.run(x.date, x.kind, x.expectedMinutes)
       r.schedule.set(d.schedule)
       r.settings.set({ ...clean, ...local })
+      // An export from before monthly hours were per project: keep its old keys so they get upgraded below.
+      const legacy = o.db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+      for (const k of LEGACY_HOURS) if (k in d.settings) legacy.run(k, JSON.stringify((d.settings as Record<string, unknown>)[k]))
       if (!d.projects.length) o.db.prepare("INSERT INTO projects (name, color) VALUES ('General', 'brass')").run()
+      r.settings.upgradeMonthlyHours()
     })()
   }
 

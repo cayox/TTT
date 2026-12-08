@@ -5,7 +5,7 @@ import { useTracker } from '../lib/tracker'
 import { errorText, useToast } from '../lib/toast'
 import { formatDelta, formatDuration } from '../../../shared/format'
 import type { ProjectTotal, Range, RangeStats } from '../../../shared/time'
-import { contractMinutes, type MonthTotal } from '../../../shared/hours'
+import { anyHoursSet, monthOf, monthlyMinutes, type MonthTotal } from '../../../shared/hours'
 import { chartPoints, granularity, weekdayAverages } from './stats/aggregate'
 
 const RANGES: { value: Range; label: string }[] = [
@@ -26,7 +26,9 @@ export function StatsPage() {
   const [byProject, setByProject] = useState<ProjectTotal[]>([])
   const [months, setMonths] = useState<MonthTotal[]>([])
   const { projectById, settings, projects } = useTracker()
-  const contractMin = settings ? contractMinutes(settings, projects.filter((p) => !p.archived).map((p) => p.id)) : 0
+  const ids = projects.map((p) => p.id)
+  // This month's hours; each month in the chart has its own target.
+  const contractMin = settings && anyHoursSet(settings.projectHours, ids) ? monthlyMinutes(settings.projectHours, monthOf(Date.now()), ids) : 0
   const toast = useToast()
 
   useEffect(() => {
@@ -89,7 +91,7 @@ export function StatsPage() {
             </dl>
           </Card>
 
-          {contractMin > 0 && months.length > 0 && <HoursCard months={months} contractMin={contractMin} />}
+          {settings && anyHoursSet(settings.projectHours, ids) && months.length > 0 && <HoursCard months={months} contractMin={contractMin} />}
 
           {byProject.length > 0 && (
             <Card title="By project">
@@ -148,11 +150,13 @@ export function StatsPage() {
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-/** Last six months against the monthly contract hours; the current month is still in progress. */
-function HoursCard({ months, contractMin: goalMin }: { months: MonthTotal[]; contractMin: number }) {
-  const done = months.slice(0, -1).filter((m) => m.countedMin > 0 || m.scheduleMin > 0)
-  const hit = done.filter((m) => m.countedMin >= goalMin).length
+/** Last six months against their monthly hours; the current month is still in progress. */
+function HoursCard({ months, contractMin }: { months: MonthTotal[]; contractMin: number }) {
+  // Months before tracking started have nothing counted; they would only read as missed.
+  const done = months.slice(0, -1).filter((m) => m.countedMin > 0)
+  const hit = done.filter((m) => Math.round(m.countedMin) >= Math.round(m.targetMin)).length
   const cur = months[months.length - 1]
+  const curDone = Math.round(cur.countedMin) >= Math.round(cur.targetMin)
   return (
     <Card
       title="Monthly hours"
@@ -163,7 +167,7 @@ function HoursCard({ months, contractMin: goalMin }: { months: MonthTotal[]; con
               Met in <span className="font-medium text-fg">{hit}</span> of {done.length} {done.length === 1 ? 'month' : 'months'}
             </>
           ) : (
-            formatDuration(goalMin) + ' a month'
+            formatDuration(contractMin) + ' a month'
           )}
         </span>
       }
@@ -171,7 +175,7 @@ function HoursCard({ months, contractMin: goalMin }: { months: MonthTotal[]; con
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_12rem] md:items-center">
         <BarChart
           title="Hours per month against the monthly hours"
-          data={months.map((m) => ({ label: MONTH_SHORT[Number(m.month.slice(5)) - 1], value: m.countedMin / 60, target: goalMin / 60 }))}
+          data={months.map((m) => ({ label: MONTH_SHORT[Number(m.month.slice(5)) - 1], value: m.countedMin / 60, target: m.targetMin / 60 }))}
           format={hours}
           height={170}
           labelEvery={1}
@@ -182,10 +186,15 @@ function HoursCard({ months, contractMin: goalMin }: { months: MonthTotal[]; con
             size="sm"
             label={`${MONTH_SHORT[Number(cur.month.slice(5)) - 1]} so far`}
             value={formatDuration(cur.countedMin)}
-            valueTone={cur.countedMin >= goalMin ? 'over' : 'neutral'}
-            hint={cur.countedMin >= goalMin ? 'Done' : `${formatDuration(goalMin - cur.countedMin)} left`}
+            valueTone={curDone ? 'over' : 'neutral'}
+            hint={curDone ? 'Done' : `${formatDuration(cur.targetMin - cur.countedMin)} left`}
           />
-          <Stat size="sm" label="Per month" value={formatDuration(goalMin)} hint={cur.scheduleMin ? `Schedule: ${formatDuration(cur.scheduleMin)}` : undefined} />
+          <Stat
+            size="sm"
+            label="Per month"
+            value={formatDuration(contractMin)}
+            hint={Math.round(cur.targetMin) !== Math.round(contractMin) ? `${formatDuration(cur.targetMin)} this month, after days off` : 'Sum of the project hours'}
+          />
         </div>
       </div>
     </Card>

@@ -1,5 +1,5 @@
 import type { BackupInfo, CurrentNetwork, DayOverride, LocationFix, LocationStatus, UpdateState, Project, ProjectColor, Schedule, Session, SessionSource, Settings } from './types'
-import type { ProjectTotal, Range, RangeStats } from './time'
+import type { DayTarget, ProjectTotal, Range, RangeStats } from './time'
 import type { MonthHours, MonthTotal } from './hours'
 import type { ChangelogEntry } from './changelog'
 
@@ -114,12 +114,14 @@ export interface IpcContract {
   'stats:range': [[Range], RangeStats]
   /** Running overtime balance (minutes) since first session. */
   'stats:balance': [[], number]
-  /** Progress through this month's contract hours (contractMin is 0 when not tracked). */
+  /** Progress through this month's monthly hours (contractMin is 0 while no project has hours). */
   'stats:month': [[], MonthHours]
   /** Totals for the last `count` months, oldest first. */
   'stats:months': [[count: number], MonthTotal[]]
   /** Minutes per project within a range. */
   'stats:projects': [[Range], ProjectTotal[]]
+  /** Each day's target from the monthly hours, for dates from..to (YYYY-MM-DD, at most 400 days). */
+  'stats:targets': [[from: string, to: string], Record<string, DayTarget>]
   /** Recent past workdays with nothing tracked and no day off marked, oldest first. */
   'stats:missing': [[], string[]]
 }
@@ -139,7 +141,7 @@ export const CHANNELS: Channel[] = [
   'update:state', 'update:check', 'update:download', 'update:install', 'update:skip', 'update:dismiss', 'update:openRelease',
   'data:exportJson', 'data:exportCsv', 'data:import', 'data:backups', 'data:backupNow', 'data:openBackups', 'data:restore',
   'settings:get', 'settings:set',
-  'stats:range', 'stats:balance', 'stats:projects', 'stats:month', 'stats:months', 'stats:missing'
+  'stats:range', 'stats:balance', 'stats:projects', 'stats:month', 'stats:months', 'stats:missing', 'stats:targets'
 ]
 
 /** Push events main → renderer. */

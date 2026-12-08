@@ -15,3 +15,16 @@ export function takePendingDay(): string | null {
   pendingDay = null
   return d
 }
+
+/** localStorage key of the Settings pane that opens next. */
+export const SETTINGS_PANE_KEY = 'ttt-settings-pane'
+
+/** Opens Settings at a pane ('work', 'projects', …). */
+export function openSettings(pane: string): void {
+  try {
+    localStorage.setItem(SETTINGS_PANE_KEY, pane)
+  } catch {
+    /* the pane last used opens instead */
+  }
+  window.dispatchEvent(new CustomEvent(NAVIGATE, { detail: 'settings' }))
+}
