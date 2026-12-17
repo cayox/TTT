@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addDays, dateKey, dayBalance, makeTargets, rangeStats, scheduledMinutesForDay, splitSessionsByDay,
-  projectTotals, startOfDay, totalBalance, weekdayIndex, weeklyTotals, workedMinutesByDay
+  addDays,
+  dateKey,
+  dayBalance,
+  makeTargets,
+  rangeStats,
+  scheduledMinutesForDay,
+  splitSessionsByDay,
+  projectTotals,
+  startOfDay,
+  totalBalance,
+  weekdayIndex,
+  weeklyTotals,
+  workedMinutesByDay
 } from './time'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from './format'
 import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS, type DayOverride, type Session } from './types'
@@ -33,7 +44,8 @@ describe('sessions', () => {
     const segs = splitSessionsByDay([sess(t(2026, 9, 14, 22), t(2026, 9, 15, 2))], t(2026, 9, 16))
     expect(segs.map((s) => s.date)).toEqual(['2026-09-14', '2026-09-15'])
     expect(workedMinutesByDay([sess(t(2026, 9, 14, 22), t(2026, 9, 15, 2))], 0)).toEqual({
-      '2026-09-14': 120, '2026-09-15': 120
+      '2026-09-14': 120,
+      '2026-09-15': 120
     })
   })
   it('open session counts until now', () => {
@@ -141,15 +153,23 @@ describe('format', () => {
 })
 
 describe('projectTotals', () => {
+  const mk = (start: number, end: number | null, projectId: number | null) => ({ ...sess(start, end), projectId })
+  const H = 36e5
   it('clips to the window and groups by project', () => {
-    const mk = (start: number, end: number | null, projectId: number | null) => ({ ...sess(start, end), projectId })
-    const H = 36e5
-    const out = projectTotals([mk(0, 2 * H, 1), mk(3 * H, 4 * H, 2), mk(5 * H, null, 1), mk(-H, H / 2, null)], 0, 10 * H, 6 * H)
+    const out = projectTotals([mk(0, 2 * H, 1), mk(3 * H, 4 * H, 2), mk(5 * H, null, 1), mk(-H, -H / 2, null)], 0, 10 * H, 6 * H)
     expect(out).toEqual([
       { projectId: 1, minutes: 180 },
+      { projectId: 2, minutes: 60 }
+    ])
+  })
+  it('counts time two sessions share once, for the one that started first', () => {
+    const out = projectTotals([mk(0, 2 * H, 1), mk(3 * H, 4 * H, 2), mk(5 * H, null, 1), mk(-H, H / 2, null), mk(3.5 * H, 4.5 * H, 1)], 0, 10 * H, 6 * H)
+    expect(out).toEqual([
+      { projectId: 1, minutes: 90 + 60 + 30 },
       { projectId: 2, minutes: 60 },
       { projectId: null, minutes: 30 }
     ])
+    expect(out.reduce((a, x) => a + x.minutes, 0)).toBe(270) // the union: 0–2 h, 3–4.5 h, 5–6 h
   })
 })
 
@@ -185,7 +205,12 @@ describe('makeTargets', () => {
     expect(sum(tg)).toBe(1800 - 86)
   })
   it('a custom day expects exactly its minutes', () => {
-    const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [{ date: nov(7), kind: 'custom', expectedMinutes: 120 }], settings: S, monthlyMin: 30 * 60 })
+    const tg = makeTargets({
+      schedule: DEFAULT_SCHEDULE,
+      overrides: [{ date: nov(7), kind: 'custom', expectedMinutes: 120 }],
+      settings: S,
+      monthlyMin: 30 * 60
+    })
     expect(tg(nov(7)).expectedMin).toBe(120)
   })
   it('without workdays in the schedule, every calendar day carries the same share', () => {

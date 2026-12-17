@@ -11,7 +11,12 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 
 export function createExporter(
   r: Repos,
-  statsInput: () => { first: number | null; overrides: ReturnType<Repos['overrides']['list']>; targets: Targets; sessions: ReturnType<Repos['sessions']['list']> }
+  statsInput: () => {
+    first: number | null
+    overrides: ReturnType<Repos['overrides']['list']>
+    targets: Targets
+    sessions: ReturnType<Repos['sessions']['list']>
+  }
 ) {
   let lastPdf: string | null = null
 
@@ -24,7 +29,7 @@ export function createExporter(
     // Balance as of the end of this month (or now, for the current month).
     const asOf = Math.min(now, startOfDay(next) - 1)
     const balanceAtEnd = settings.startingBalance + totalBalance(all.sessions, all.targets, settings, asOf, all.first)
-    return buildMonthReport({
+    const input = {
       year,
       month,
       sessions: r.sessions.list(startOfDay(addDays(first, -1)), startOfDay(next)),
@@ -34,7 +39,13 @@ export function createExporter(
       projects: r.projects.list(),
       balanceAtEnd,
       now
-    })
+    }
+    const rep = buildMonthReport(input)
+    if (rep.roundMin <= 1) return rep
+    // The balance comes from exact times; add what rounding changed this month, so it agrees with
+    // "This month" on the sheet. Earlier months stay exact (the footer says so).
+    const exact = buildMonthReport({ ...input, settings: { ...settings, exportRoundMin: 0 } })
+    return { ...rep, balanceAtEnd: balanceAtEnd + rep.deltaMin - exact.deltaMin }
   }
 
   async function pdf(parent: BrowserWindow | null, year: number, month: number): Promise<string | null> {

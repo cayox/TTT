@@ -1,6 +1,7 @@
 import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex, type Targets } from './time'
 import { formatClock, formatDelta, formatDuration } from './format'
 import { breakDeduction, checkBreaks } from './breaks'
+import { exclusiveParts } from './intervals'
 import type { DayKind, DayOverride, Project, ProjectColor, Session, Settings } from './types'
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -13,6 +14,8 @@ export interface ReportSegment {
   running: boolean
   project: string | null
   note: string
+  /** The session this part of the day comes from. */
+  sessionId: number
 }
 
 export interface ReportDay {
@@ -20,9 +23,9 @@ export interface ReportDay {
   /** 0 = Monday */
   weekday: number
   segments: ReportSegment[]
-  /** Time actually tracked. */
+  /** Time actually tracked, in whole minutes. */
   trackedMin: number
-  /** Time counted toward the target (credited days count as at least the expected time). */
+  /** Time counted toward the target, in whole minutes like the app (credited days count as at least the expected time). */
   countedMin: number
   expectedMin: number
   deltaMin: number
@@ -52,8 +55,12 @@ export interface MonthReport {
   /** Target of the whole month from the monthly hours, also while the month is running. */
   monthTargetMin: number
   deltaMin: number
+  /** Tracked time per project; time two sessions share counts once, for the one that started first. */
   byProject: { name: string | null; color: ProjectColor | null; minutes: number }[]
-  /** Running balance at the end of the month (or today), starting balance included. */
+  /**
+   * Running balance at the end of the month (or today), starting balance included. With roundMin,
+   * the caller adds what rounding changed this month, so Balance counts the same times as the sheet.
+   */
   balanceAtEnd: number
   generatedAt: number
   /** Session times were rounded to this many minutes; 0 = exact. */
@@ -115,18 +122,20 @@ export function buildMonthReport(o: {
       const to = running ? Math.min(end, b) : roundTs(Math.min(end, b), step)
       if (to <= from) continue
       const project = s.projectId != null ? (names.get(s.projectId) ?? null) : null
-      segments.push({ startTs: from, endTs: to, running, project, note: s.note })
-      byProject.set(project, (byProject.get(project) ?? 0) + (to - from) / 60000)
+      segments.push({ startTs: from, endTs: to, running, project, note: s.note, sessionId: s.id })
     }
     segments.sort((x, y) => x.startTs - y.startTs)
-    // Time covered twice (overlapping sessions) counts once.
+    // Time covered twice (overlapping sessions) counts once: in Worked, and in By project for the session that started first.
+    for (const { item, ms } of exclusiveParts(segments.map((x) => ({ a: x.startTs, b: x.endTs, project: x.project }))))
+      if (ms > 0) byProject.set(item.project, (byProject.get(item.project) ?? 0) + ms / 60000)
     const check = checkBreaks(segments.map((x) => ({ a: x.startTs, b: x.endTs })))
-    const trackedMin = check.workedMin
     const deductedMin = o.settings.deductBreaks ? breakDeduction(check.workedMin, check.breakMin) : 0
+    // Whole minutes per day, like the app (workedMinutesByDay), so the totals are the sums of the rows.
+    const trackedMin = Math.round(check.workedMin)
     const future = d > today
     const target = o.targets(d)
     monthTargetMin += target.expectedMin
-    const stat = dayBalance(d, trackedMin - deductedMin, target)
+    const stat = dayBalance(d, Math.round(check.workedMin - deductedMin), target)
     days.push({
       date: d,
       weekday: weekdayIndex(d),
@@ -156,7 +165,9 @@ export function buildMonthReport(o: {
     expectedMin: sum((d) => d.expectedMin),
     monthTargetMin,
     deltaMin: sum((d) => d.deltaMin),
-    byProject: [...byProject.entries()].map(([name, minutes]) => ({ name, color: name !== null ? (colors.get(name) ?? null) : null, minutes })).sort((x, y) => y.minutes - x.minutes),
+    byProject: [...byProject.entries()]
+      .map(([name, minutes]) => ({ name, color: name !== null ? (colors.get(name) ?? null) : null, minutes }))
+      .sort((x, y) => y.minutes - x.minutes),
     balanceAtEnd: o.balanceAtEnd,
     generatedAt: o.now,
     roundMin: step,
@@ -182,7 +193,9 @@ export function whatsappText(r: MonthReport): string {
     for (const d of rows) {
       const span = d.segments.length
         ? `${formatClock(d.segments[0].startTs)}–${d.segments[d.segments.length - 1].running ? 'now  ' : formatClock(d.segments[d.segments.length - 1].endTs)}`
-        : (d.kind ? KIND_NAMES[d.kind] : '')
+        : d.kind
+          ? KIND_NAMES[d.kind]
+          : ''
       const delta = d.expectedMin > 0 || d.countedMin > 0 ? formatDelta(d.deltaMin) : ''
       lines.push(`${dayLabel(d)}  ${span.padEnd(11)}  ${formatDuration(d.countedMin).padStart(5)}  ${delta.padStart(6)}`.trimEnd())
     }
@@ -195,6 +208,7 @@ export function whatsappText(r: MonthReport): string {
   lines.push(`*Worked:* ${formatDuration(r.countedMin)} of ${formatDuration(r.monthTargetMin)}`)
   lines.push(`*This month:* ${formatDelta(r.deltaMin)}`)
   lines.push(`*Balance:* ${formatDelta(r.balanceAtEnd)}`)
+  if (r.roundMin > 1) lines.push(`_Times rounded to ${r.roundMin} minutes._`)
   const named = r.byProject.filter((p) => p.minutes >= 1)
   if (named.length > 1 || (named.length === 1 && named[0].name)) {
     lines.push('')

@@ -3,7 +3,6 @@ import { ArrowClockwise, ArrowSquareOut, DownloadSimple } from '@phosphor-icons/
 import { Button, Modal, ProgressBar } from './ui'
 import { ChangelogEntryView } from './Changelog'
 import { useUpdates } from '../lib/updates'
-import { errorText, useToast } from '../lib/toast'
 
 /** Opens the update dialog from elsewhere (Settings). */
 export const OPEN_UPDATE = 'ttt-update'
@@ -19,7 +18,6 @@ function bytes(n: number): string {
 export function UpdateDialog() {
   const { state, download, install, skip, dismiss } = useUpdates()
   const [open, setOpen] = useState(false)
-  const toast = useToast()
 
   useEffect(() => {
     const show = (): void => setOpen(true)
@@ -44,14 +42,6 @@ export function UpdateDialog() {
   const busy = phase === 'downloading'
   const older = state.releases.slice(1)
 
-  const act = async (fn: () => Promise<void>): Promise<void> => {
-    try {
-      await fn()
-    } catch (e) {
-      toast.error(errorText(e), { id: 'update' })
-    }
-  }
-
   return (
     <Modal
       open={open}
@@ -61,7 +51,12 @@ export function UpdateDialog() {
       className="max-w-xl"
       footer={
         <>
-          <Button variant="ghost" size="sm" icon={<ArrowSquareOut size={13} />} onClick={() => void window.api['update:openRelease'](release.version)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<ArrowSquareOut size={13} />}
+            onClick={() => void window.api['update:openRelease'](release.version).catch(() => undefined)}
+          >
             On GitHub
           </Button>
           <span className="flex-1" />
@@ -83,7 +78,7 @@ export function UpdateDialog() {
             Later
           </Button>
           {phase === 'ready' ? (
-            <Button variant="primary" size="sm" icon={<ArrowClockwise size={13} />} onClick={() => void act(install)}>
+            <Button variant="primary" size="sm" icon={<ArrowClockwise size={13} />} onClick={() => void install()}>
               Install and restart
             </Button>
           ) : (
@@ -92,7 +87,7 @@ export function UpdateDialog() {
               size="sm"
               icon={<DownloadSimple size={13} />}
               disabled={busy || !release.asset || !canInstall}
-              onClick={() => void act(download)}
+              onClick={() => void download()}
             >
               {busy ? 'Downloading…' : `Update${release.asset ? ` (${bytes(release.asset.size)})` : ''}`}
             </Button>

@@ -1,5 +1,6 @@
 import type { LocationFix, WorkPlace } from '@shared/types'
 import { matchWorkPlace } from '@shared/places'
+import { logRepeated } from '../log'
 
 export { distanceM, matchWorkPlace } from '@shared/places'
 
@@ -27,6 +28,16 @@ export interface WifiWatcherOpts {
   isWifiSession?: () => boolean
   /** Called when a work network is seen by name together with its router, to recognize it later when macOS hides the name. */
   learnRouter?: (name: string, routerId: string) => void
+  /**
+   * The hold after clocking out at work (see holdUntilLeave), kept outside the app so a restart at
+   * the office does not start tracking again: when it was set, or null.
+   */
+  loadHold?: () => number | null
+  saveHold?: (since: number | null) => void
+  /** When the app last knew a session was running (the heartbeat); bounds a Wi-Fi session taken over after a restart. */
+  lastAlive?: () => number | null
+  /** Receives each start and stop decision with its reason, for the log. No network names. */
+  log?: (line: string) => void
   pollMs?: number
 }
 
@@ -36,10 +47,21 @@ export const SLEEP_GAP_MS = 10 * 60000
 /** Floor for the grace period, so a grace of 0 cannot stop a session on a single failed read. */
 const MIN_GRACE_MS = 60000
 
+/**
+ * A hold ends at the latest after this long, so a Mac that never leaves the office (or one that was
+ * clocked out yesterday) tracks again the next working day.
+ */
+export const HOLD_MAX_MS = 12 * 3600000
+
+const NO_NETWORK = { ssid: null, routerId: null }
+
 const norm = (s: string) => s.trim().toLowerCase()
 
 /** Work network name matching the current network, by SSID or else by router. */
-export function matchWorkNetwork(cfg: Pick<WifiSettings, 'workSsids' | 'networkRouters'>, net: { ssid: string | null; routerId: string | null }): string | null {
+export function matchWorkNetwork(
+  cfg: Pick<WifiSettings, 'workSsids' | 'networkRouters'>,
+  net: { ssid: string | null; routerId: string | null }
+): string | null {
   if (net.ssid) {
     const byName = cfg.workSsids.find((w) => norm(w) === norm(net.ssid!))
     if (byName) return byName
@@ -56,10 +78,16 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
   let startedByWatcher = false
   let lastSeen: number | null = null
   let busy = false
-  /** Set after clocking out while still on the work network: no auto-start until it has been left. */
-  let held = false
+  /** Set (to when) after clocking out while still on the work network: no auto-start until it has been left. */
+  let heldSince: number | null = o.loadHold?.() ?? null
   let offSince: number | null = null
   let lastTick: number | null = null
+  const log = (line: string): void => o.log?.(line)
+  const setHold = (since: number | null): void => {
+    if (since === heldSince) return
+    heldSince = since
+    o.saveHold?.(since)
+  }
 
   async function tick(): Promise<void> {
     if (busy) return
@@ -67,7 +95,15 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
     try {
       const cfg = o.getSettings()
       const grace = Math.max(cfg.graceMinutes * 60000, MIN_GRACE_MS)
-      const net = await o.getNetwork()
+      const owns = o.isRunning() && (startedByWatcher || !!o.isWifiSession?.())
+      // Nothing to start and nothing to stop: no reason to spawn the network tools every 10 s.
+      if (!cfg.autoTrack && !owns) {
+        lastTick = o.now()
+        return
+      }
+      // With no work network or place set there is nothing to match, so the network need not be read.
+      const configured = cfg.workSsids.length > 0 || !!cfg.workPlaces?.length
+      const net = configured ? await o.getNetwork() : NO_NETWORK
       const t = o.now()
       const netMatch = matchWorkNetwork(cfg, net)
       const match = netMatch ?? (cfg.workPlaces?.length && o.getLocation ? matchWorkPlace(cfg.workPlaces, await o.getLocation()) : null)
@@ -75,9 +111,12 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
       let running = o.isRunning()
       if (!running) startedByWatcher = false
       // Ownership lives in memory; after a restart (an update, a crash) take it back from the session itself.
+      // The last sighting is then no later than when the app last ran, not now.
       else if (!startedByWatcher && o.isWifiSession?.()) {
         startedByWatcher = true
-        lastSeen ??= t
+        const alive = o.lastAlive?.()
+        lastSeen ??= alive != null ? Math.min(t, alive) : t
+        log('[auto] took over the running Wi-Fi session')
       }
 
       // Woke from sleep: the time asleep is not work, even when the Mac wakes on the same network
@@ -88,20 +127,28 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
         const end = lastSeen
         startedByWatcher = false
         lastSeen = null
+        log(`[auto] stop: the Mac slept; ending at the last sighting, ${new Date(end).toISOString()}`)
         o.onStop(end)
         running = o.isRunning()
       }
 
-      if (netMatch && net.ssid && net.routerId && !cfg.networkRouters[netMatch])
-        o.learnRouter?.(netMatch, net.routerId)
+      if (netMatch && net.ssid && net.routerId && !cfg.networkRouters[netMatch]) o.learnRouter?.(netMatch, net.routerId)
       if (onWork) offSince = null
       else if (offSince === null) offSince = t
       // Leaving for the grace period ends the hold, so the next arrival starts tracking again.
-      if (held && offSince !== null && t - offSince >= grace) held = false
+      if (heldSince !== null && offSince !== null && t - offSince >= grace) {
+        log('[auto] left work after clocking out; auto-start is back on')
+        setHold(null)
+      }
+      if (heldSince !== null && t - heldSince >= HOLD_MAX_MS) {
+        log('[auto] the hold after clocking out expired; auto-start is back on')
+        setHold(null)
+      }
       if (onWork) {
         lastSeen = t
-        if (cfg.autoTrack && !running && !held) {
+        if (cfg.autoTrack && !running && heldSince === null) {
           startedByWatcher = true
+          log(`[auto] start: ${netMatch ? 'on a work network' : 'at a work place'}`)
           o.onStart(match!)
         }
       } else if (startedByWatcher && running && lastSeen !== null) {
@@ -109,6 +156,7 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
           const end = lastSeen
           startedByWatcher = false
           lastSeen = null
+          log(`[auto] stop: away from work for the grace period; ending at the last sighting, ${new Date(end).toISOString()}`)
           o.onStop(end)
         }
       } else if (!running) {
@@ -123,8 +171,10 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
     tick,
     start() {
       if (timer) return
-      void tick()
-      timer = setInterval(() => void tick(), o.pollMs ?? 10000)
+      // A failed read or a database error waits for the next poll; logged once a minute at most.
+      const run = (): void => void tick().catch((e) => logRepeated('error', '[auto] tick failed', e))
+      run()
+      timer = setInterval(run, o.pollMs ?? 10000)
     },
     stop() {
       if (timer) clearInterval(timer)
@@ -136,13 +186,16 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
     /** Call when a session is started manually / by another source: clears ownership. */
     markManual() {
       startedByWatcher = false
-      held = false
+      setHold(null)
     },
     /** Call when the user clocks out: do not restart until the work network has been left. */
     holdUntilLeave() {
       startedByWatcher = false
-      held = true
+      setHold(o.now())
       offSince = null
+    },
+    get held() {
+      return heldSince !== null
     }
   }
 }

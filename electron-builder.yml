@@ -30,6 +30,8 @@ protocols:
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
+  # Electron 44 needs macOS 13 Ventura (Chromium dropped macOS 12); the location helper itself targets 12.
+  minimumSystemVersion: '13.0'
   # Ad-hoc signature: required for Apple Silicon to launch the app, but not notarized (see README).
   identity: '-'
   hardenedRuntime: false

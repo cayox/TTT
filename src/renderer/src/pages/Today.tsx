@@ -1,22 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CalendarX, Hourglass, House, Pause, PencilSimple, Play, Plus, Trash } from '@phosphor-icons/react'
 import { Badge, Button, IconButton, Page, ProgressRing, ProjectDot, ProjectSelect, Stat, TimeField, cx, projectColor } from '../components/ui'
-import { isTyping, useTracker } from '../lib/tracker'
+import { useNow, useTracker } from '../lib/tracker'
+import { isTyping, modalOpen } from '../lib/keys'
+import { clockOutTs } from '../lib/sessionTimes'
+import { dayLong, dayMonth, dayShort, monthName as monthNameOf, weekdayShort, WEEKDAYS_SHORT } from '../lib/dates'
 import { SessionEditor } from '../components/SessionEditor'
 import { errorText, useToast } from '../lib/toast'
 import { useSessionActions } from '../lib/sessions'
 import type { DayOverride, Session, Settings } from '../../../shared/types'
-import {
-  addDays,
-  dateKey,
-  rangeStats,
-  splitSessionsByDay,
-  startOfDay,
-  weekdayIndex,
-  projectTotals,
-  type DayStat,
-  type DayTarget
-} from '../../../shared/time'
+import { addDays, dateKey, rangeStats, splitSessionsByDay, startOfDay, weekdayIndex, projectTotals, type DayStat, type DayTarget } from '../../../shared/time'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from '../../../shared/format'
 import { flexNow, projectsWithoutHours, type MonthHours } from '../../../shared/hours'
 import { nextSlot } from '../../../shared/slots'
@@ -41,8 +34,6 @@ interface Data {
   fetchedAt: number
 }
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
 async function load(): Promise<Data> {
   const now = Date.now()
   const today = dateKey(now)
@@ -64,7 +55,7 @@ export function TodayPage() {
   const tracker = useTracker()
   const [data, setData] = useState<Data | null>(null)
   const toast = useToast()
-  const now = tracker.now
+  const now = useNow()
 
   const refresh = useCallback(async () => {
     try {
@@ -96,25 +87,37 @@ export function TodayPage() {
   }, [refresh])
 
   // Space toggles tracking on this page (buttons handle Space themselves).
+  const toggle = tracker.toggle
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return
+      if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || modalOpen()) return
       if ((e.target as HTMLElement | null)?.closest('button, [role="switch"], [tabindex]')) return
       e.preventDefault()
-      void tracker.toggle()
+      // Holding Space would start and stop over and over.
+      if (!e.repeat) void toggle()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tracker])
+  }, [toggle])
 
   // The tracker is the live source of truth for the running session.
   const current = tracker.current
+  const today = dateKey(now)
+  // Past midnight the loaded targets end yesterday: load the new day instead of showing it without a target.
+  const stale = !!data && dateKey(data.fetchedAt) !== today
+  // Started or stopped elsewhere (menu bar, Wi-Fi, a shortcut): catch up with the tracker.
+  const openInData = data?.sessions.find((s) => s.endTs === null)?.id ?? null
+  const behind = !!data && openInData !== (current?.id ?? null)
+  useEffect(() => {
+    if (stale || behind) void refresh()
+  }, [stale, behind, refresh])
+
   const view = useMemo(() => {
     if (!data) return null
-    const today = dateKey(now)
     const todayStart = startOfDay(today)
-    const base = data.sessions.filter((s) => s.endTs !== null || s.id === current?.id)
-    const sessions = current && !base.some((s) => s.id === current.id) ? [...base, current] : base
+    // A session the tracker already saw stop stays in until the list catches up (moments later), still
+    // counting to now, so the total does not dip and the row does not flicker out after Pause.
+    const sessions = current && !data.sessions.some((s) => s.id === current.id) ? [...data.sessions, current] : data.sessions
     const segs = splitSessionsByDay(sessions, now).filter((s) => s.date === today)
     const work = segs.map((x) => ({ a: x.startTs, b: x.endTs }))
     // Time covered by two overlapping sessions counts once.
@@ -133,19 +136,18 @@ export function TodayPage() {
     const week = rangeStats('7d', sessions, target, data.settings, now, null).days
     const wIdx = (weekdayIndex(today) - data.settings.weekStart + 7) % 7
     const weekDays: DayStat[] = week.slice(week.length - 1 - wIdx)
-    const list = sessions
-      .filter((s) => (s.endTs ?? now) > todayStart && s.startTs < todayStart + 864e5)
-      .sort((a, b) => a.startTs - b.startTs)
+    const list = sessions.filter((s) => (s.endTs ?? now) > todayStart && s.startTs < todayStart + 864e5).sort((a, b) => a.startTs - b.startTs)
     const byProject = projectTotals(list, todayStart, todayStart + 864e5, now)
     return { workedMs, workedMin, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead }
-  }, [data, now, current])
+  }, [data, now, today, current])
 
-  if (!data || !view) return <Skeleton />
+  if (!data || !view || stale) return <Skeleton />
 
   const running = !!current
   const { workedMs, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead } = view
   const { projects, projectById, nextProjectId, chooseProject, suggestedProjectId } = tracker
-  const usual = !current && suggestedProjectId !== null && suggestedProjectId === nextProjectId && suggestedProjectId !== resolveDefault(projects, data.settings)
+  const usual =
+    !current && suggestedProjectId !== null && suggestedProjectId === nextProjectId && suggestedProjectId !== resolveDefault(projects, data.settings)
   const over = remaining <= 0 && expectedMin > 0
   const noTarget = expectedMin === 0
   const secs = Math.floor(workedMs / 1000)
@@ -157,7 +159,7 @@ export function TodayPage() {
   const finishHint = [!running && 'if you start now', breakAhead > 0 && `incl. ${Math.round(breakAhead)} min break`].filter(Boolean).join(', ') || undefined
   const issue = data.settings.breakRules ? breakIssueText(breaks) : null
   const balance = data.balance
-  const dayLabel = new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
+  const dayLabel = dayLong(now)
 
   let status: string
   if (noTarget) status = ov ? `Day off: ${ov.kind}` : 'No work expected today'
@@ -175,8 +177,11 @@ export function TodayPage() {
   const month = data.month.contractMin > 0 ? data.month : null
   // Monthly hours are required for every active project; until then the targets are incomplete.
   const active = projects.filter((p) => !p.archived)
-  const noHours = projectsWithoutHours(data.settings.projectHours, active.map((p) => p.id)).map((id) => active.find((p) => p.id === id)!)
-  const monthName = new Date(now).toLocaleDateString('en-GB', { month: 'long' })
+  const noHours = projectsWithoutHours(
+    data.settings.projectHours,
+    active.map((p) => p.id)
+  ).map((id) => active.find((p) => p.id === id)!)
+  const monthName = monthNameOf(now)
 
   return (
     <Page title="Today" subtitle={dayLabel} width="lg">
@@ -216,7 +221,9 @@ export function TodayPage() {
 
         <div className="flex max-w-md flex-col gap-7">
           <div>
-            <p aria-live="polite" className={cx('font-display text-[34px] font-semibold leading-tight tracking-tight text-balance', over && 'text-over')}>{status}</p>
+            <p aria-live="polite" className={cx('font-display text-[34px] font-semibold leading-tight tracking-tight text-balance', over && 'text-over')}>
+              {status}
+            </p>
             <p className="mt-2 text-sm text-muted">{detail}</p>
           </div>
           <div className="flex flex-wrap gap-x-10 gap-y-5">
@@ -264,18 +271,11 @@ export function TodayPage() {
         projectById={projectById}
       />
 
-      <TodaySessions list={list} now={now} today={dateKey(now)} onChanged={refresh} />
+      <TodaySessions list={list} now={now} today={today} onChanged={refresh} />
 
       <WeekStrip days={weekDays} weekStart={data.settings.weekStart} />
     </Page>
   )
-}
-
-function tsToday(hhmm: string, now: number): number {
-  const [h, m] = hhmm.split(':').map(Number)
-  const d = new Date(now)
-  d.setHours(h, m, 0, 0)
-  return d.getTime()
 }
 
 /**
@@ -283,7 +283,8 @@ function tsToday(hhmm: string, now: number): number {
  * after the fact. A time still to come is scheduled; a past one ends the session right away.
  */
 function ClockOut({ startTs }: { startTs: number }) {
-  const { plannedStop, stopAt, cancelPlannedStop, settings, now } = useTracker()
+  const { plannedStop, stopAt, cancelPlannedStop, settings } = useTracker()
+  const now = useNow()
   const step = settings?.timeStep ?? 15
   const [draft, setDraft] = useState<string | null>(null)
 
@@ -295,8 +296,12 @@ function ClockOut({ startTs }: { startTs: number }) {
           <span>
             Clocking out at <span className="tnum font-medium">{formatClock(plannedStop)}</span>
           </span>
-          <Button variant="ghost" size="sm" onClick={() => setDraft(formatClock(plannedStop))}>Change</Button>
-          <Button variant="ghost" size="sm" onClick={() => void cancelPlannedStop()}>Cancel</Button>
+          <Button variant="ghost" size="sm" onClick={() => setDraft(formatClock(plannedStop))}>
+            Change
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void cancelPlannedStop()}>
+            Cancel
+          </Button>
         </div>
       )
     return (
@@ -306,9 +311,11 @@ function ClockOut({ startTs }: { startTs: number }) {
     )
   }
 
-  const at = tsToday(draft, now)
-  const tooEarly = at <= startTs
+  // A time before the session started means tomorrow (a night shift); NaN when it cannot be either.
+  const at = clockOutTs(draft, startTs, now)
+  const tooEarly = Number.isNaN(at)
   const past = at <= now
+  const tomorrow = !tooEarly && dateKey(at) !== dateKey(now)
   return (
     <form
       className="flex items-center gap-2"
@@ -322,15 +329,15 @@ function ClockOut({ startTs }: { startTs: number }) {
       <div className="w-[5.5rem]">
         <TimeField ariaLabel="Clock-out time" value={draft} onChange={setDraft} step={step} invalid={tooEarly} />
       </div>
-      <Button type="submit" variant="primary" size="sm" disabled={tooEarly} title={tooEarly ? 'Before the session started' : undefined}>
-        {past ? 'Clock out now' : `Clock out at ${draft}`}
+      <Button type="submit" variant="primary" size="sm" disabled={tooEarly} title={tooEarly ? 'A session cannot run longer than 24 hours' : undefined}>
+        {past ? 'Clock out now' : `Clock out ${tomorrow ? 'tomorrow ' : ''}at ${draft}`}
       </Button>
-      <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+      <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
+        Cancel
+      </Button>
     </form>
   )
 }
-
-const fmtShort = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** Active projects without monthly hours: the target is incomplete until they are set. */
 function MissingHours({ projects }: { projects: Project[] }) {
@@ -339,7 +346,9 @@ function MissingHours({ projects }: { projects: Project[] }) {
   return (
     <section role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-sunken/60 px-4 py-3 text-[13px]">
       <Hourglass size={16} className="shrink-0 text-under" aria-hidden />
-      <span className="font-medium">{list} {names.length === 1 ? 'has' : 'have'} no monthly hours</span>
+      <span className="font-medium">
+        {list} {names.length === 1 ? 'has' : 'have'} no monthly hours
+      </span>
       <span className="text-muted">Every project needs them: they make up your monthly target and your balance.</span>
       <Button size="sm" variant="secondary" className="md:ml-auto" onClick={() => openSettings('work')}>
         Set monthly hours
@@ -362,7 +371,7 @@ function MissingDays({ dates }: { dates: string[] }) {
         {dates.length > shown.length && <span className="self-center text-xs text-faint">{dates.length - shown.length} more, </span>}
         {shown.map((d) => (
           <Button key={d} size="sm" variant="secondary" onClick={() => openDayInHistory(d)}>
-            {fmtShort(d)}
+            {dayShort(d)}
           </Button>
         ))}
       </span>
@@ -396,7 +405,7 @@ function MonthStat({ hours, liveMin, name }: { hours: MonthHours; liveMin: numbe
   const pace = done
     ? null
     : hours.projectedFinish
-      ? `On pace to finish ${new Date(`${hours.projectedFinish}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+      ? `On pace to finish ${dayMonth(hours.projectedFinish)}`
       : hours.projectedShortMin > 1
         ? `At this pace ${formatDuration(hours.projectedShortMin)} short`
         : null
@@ -464,8 +473,14 @@ function ProjectsSection({
         <div role="table" aria-label="Time by project" className="flex flex-col">
           <div role="row" className={cx('grid items-center gap-4 pb-2 text-[11px] text-faint', cols)}>
             <span role="columnheader">Project</span>
-            <span role="columnheader" className="text-right">Today</span>
-            {split && <span role="columnheader" className="col-span-2">{monthName}</span>}
+            <span role="columnheader" className="text-right">
+              Today
+            </span>
+            {split && (
+              <span role="columnheader" className="col-span-2">
+                {monthName}
+              </span>
+            )}
           </div>
           {ids.map((id) => {
             const project = projectById(id)
@@ -498,7 +513,9 @@ function ProjectsSection({
                       </span>
                     </>
                   ) : (
-                    <span role="cell" className="col-span-2 text-xs text-faint">No monthly hours</span>
+                    <span role="cell" className="col-span-2 text-xs text-faint">
+                      No monthly hours
+                    </span>
                   ))}
               </div>
             )
@@ -541,7 +558,11 @@ function DayTimeline({ list, now, today }: { list: Session[]; now: number; today
       </div>
       <div className="relative h-3.5 text-[10.5px] text-faint">
         {ticks.map((t, i) => (
-          <span key={t} className={cx('tnum absolute', i === 0 ? '' : i === ticks.length - 1 && t === to ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pct(t) }}>
+          <span
+            key={t}
+            className={cx('tnum absolute', i === 0 ? '' : i === ticks.length - 1 && t === to ? '-translate-x-full' : '-translate-x-1/2')}
+            style={{ left: pct(t) }}
+          >
             {formatClock(t)}
           </span>
         ))}
@@ -568,7 +589,7 @@ function WeekStrip({ days, weekStart }: { days: DayStat[]; weekStart: number }) 
               title={d && d.expectedMin > 0 ? `${formatDuration(d.workedMin)} of ${formatDuration(d.expectedMin)}` : undefined}
               className={cx('flex flex-col gap-1 rounded-lg px-2.5 py-2', isToday && 'bg-sunken')}
             >
-              <span className={cx('text-[11px]', isToday ? 'font-medium text-fg' : 'text-faint')}>{WEEKDAYS[w]}</span>
+              <span className={cx('text-[11px]', isToday ? 'font-medium text-fg' : 'text-faint')}>{WEEKDAYS_SHORT[w]}</span>
               <span className={cx('tnum text-sm', !d || d.workedMin === 0 ? 'text-faint' : met ? 'text-over' : 'text-fg')}>
                 {d && d.workedMin > 0 ? formatDuration(d.workedMin) : '–'}
               </span>
@@ -639,7 +660,7 @@ function TodaySessions({ list, now, today, onChanged }: { list: Session[]; now: 
                   title="Edit times"
                   className="no-drag tnum -mx-1 w-[8rem] shrink-0 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-sunken"
                 >
-                  {dateKey(s.startTs) !== today && <span className="text-faint">{formatShortDay(s.startTs)} </span>}
+                  {dateKey(s.startTs) !== today && <span className="text-faint">{weekdayShort(s.startTs)} </span>}
                   {formatClock(s.startTs)}–{s.endTs ? formatClock(s.endTs) : 'now'}
                 </button>
                 <ProjectSelect
@@ -653,8 +674,12 @@ function TodaySessions({ list, now, today, onChanged }: { list: Session[]; now: 
                 {s.source === 'wifi' && <Badge>Auto</Badge>}
                 <span className="tnum w-12 shrink-0 text-right text-muted">{formatDuration(((s.endTs ?? now) - s.startTs) / 60000)}</span>
                 <span className="flex opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
-                  <IconButton size="sm" label="Edit session" onClick={() => setEditing(s.id)}><PencilSimple size={14} /></IconButton>
-                  <IconButton size="sm" label="Delete session" onClick={() => void act.remove(s)}><Trash size={14} /></IconButton>
+                  <IconButton size="sm" label="Edit session" onClick={() => setEditing(s.id)}>
+                    <PencilSimple size={14} />
+                  </IconButton>
+                  <IconButton size="sm" label="Delete session" onClick={() => void act.remove(s)}>
+                    <Trash size={14} />
+                  </IconButton>
                 </span>
               </li>
             )
@@ -664,8 +689,6 @@ function TodaySessions({ list, now, today, onChanged }: { list: Session[]; now: 
     </Section>
   )
 }
-
-const formatShortDay = (ts: number): string => new Date(ts).toLocaleDateString(undefined, { weekday: 'short' })
 
 function Skeleton() {
   return (

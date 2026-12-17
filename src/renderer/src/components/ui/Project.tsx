@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { CaretUpDown } from '@phosphor-icons/react'
 import type { Project, ProjectColor } from '../../../../shared/types'
 import { cx } from './cx'
+import { radioKeyDown } from './Segmented'
 
 export const projectColor = (c: ProjectColor | undefined): string => (c ? `var(--p-${c})` : 'var(--faint)')
 
@@ -81,8 +82,20 @@ export function ProjectSelect({ projects, value, onChange, label, ariaLabel, non
   )
 }
 
-/** Row of color swatches as a radio group. */
-export function ColorPicker({ value, onChange, colors, label }: { value: ProjectColor; onChange: (c: ProjectColor) => void; colors: readonly ProjectColor[]; label: string }) {
+/** Row of color swatches as a radio group: one Tab stop, arrow keys to pick. */
+export function ColorPicker({
+  value,
+  onChange,
+  colors,
+  label
+}: {
+  value: ProjectColor
+  /** `via` tells a click from an arrow key, so a picker that closes on a click can stay open while arrowing through. */
+  onChange: (c: ProjectColor, via: 'pointer' | 'key') => void
+  colors: readonly ProjectColor[]
+  label: string
+}) {
+  const selected = colors.indexOf(value)
   return (
     <div role="radiogroup" aria-label={label} className="flex items-center gap-1">
       {colors.map((c) => (
@@ -93,7 +106,9 @@ export function ColorPicker({ value, onChange, colors, label }: { value: Project
           aria-checked={c === value}
           aria-label={c}
           title={c}
-          onClick={() => onChange(c)}
+          tabIndex={c === value || (selected === -1 && c === colors[0]) ? 0 : -1}
+          onClick={() => onChange(c, 'pointer')}
+          onKeyDown={(e) => radioKeyDown(e, colors, selected === -1 ? colors.indexOf(c) : selected, (x) => onChange(x, 'key'))}
           className={cx(
             'no-drag grid size-5 place-items-center rounded-full transition-transform duration-150 hover:scale-110 active:scale-95',
             c === value && 'ring-2 ring-fg/60 ring-offset-2 ring-offset-[var(--raised-solid)]'

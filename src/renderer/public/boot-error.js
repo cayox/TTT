@@ -10,9 +10,13 @@
     root.appendChild(pre)
   }
   window.__tttShowError = show
-  window.addEventListener('error', function (e) {
-    show((e.error && e.error.stack) || e.message || 'Unknown error (' + (e.target && (e.target.src || e.target.href)) + ')')
-  }, true)
+  window.addEventListener(
+    'error',
+    function (e) {
+      show((e.error && e.error.stack) || e.message || 'Unknown error (' + (e.target && (e.target.src || e.target.href)) + ')')
+    },
+    true
+  )
   window.addEventListener('unhandledrejection', function (e) {
     show((e.reason && e.reason.stack) || String(e.reason))
   })

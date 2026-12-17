@@ -6,6 +6,18 @@ const api = Object.fromEntries(CHANNELS.map((ch) => [ch, (...args: unknown[]) =>
 
 contextBridge.exposeInMainWorld('api', api)
 
+/**
+ * A ttt://open link can arrive while the page is still starting, before React subscribes; main
+ * sends it once the page has loaded, and the last one is kept here until someone listens.
+ */
+let pendingPage: string | null = null
+const navListeners = new Set<(page: string) => void>()
+ipcRenderer.on(EVENT_NAVIGATE, (_e, page: unknown) => {
+  if (typeof page !== 'string') return
+  if (navListeners.size) for (const cb of navListeners) cb(page)
+  else pendingPage = page
+})
+
 contextBridge.exposeInMainWorld('events', {
   onSessionsChanged: (cb: () => void) => {
     const h = (): void => cb()
@@ -23,9 +35,14 @@ contextBridge.exposeInMainWorld('events', {
     return () => void ipcRenderer.removeListener(EVENT_DATA_REPLACED, h)
   },
   onNavigate: (cb: (page: string) => void) => {
-    const h = (_e: unknown, page: string): void => cb(page)
-    ipcRenderer.on(EVENT_NAVIGATE, h)
-    return () => void ipcRenderer.removeListener(EVENT_NAVIGATE, h)
+    navListeners.add(cb)
+    if (pendingPage !== null) {
+      const page = pendingPage
+      pendingPage = null
+      // After the subscriber has finished setting up, as a live event would be.
+      setTimeout(() => cb(page), 0)
+    }
+    return () => void navListeners.delete(cb)
   },
   onUpdateChanged: (cb: (state: UpdateState) => void) => {
     const h = (_e: unknown, state: UpdateState): void => cb(state)

@@ -1,0 +1,38 @@
+/** Session times as picked in the UI: "HH:MM" fields turned into points in time, and checked. */
+import { MAX_SESSION_MS, sessionProblem } from '../../../shared/validate'
+import { addDays, dateKey } from '../../../shared/time'
+
+/** Epoch ms of "HH:MM" on a local 'YYYY-MM-DD'; NaN when either is missing or malformed. */
+export function tsFor(date: string, hhmm: string): number {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  const t = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
+  if (!d || !t) return NaN
+  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])).getTime()
+}
+
+/**
+ * When a running session should clock out for a time picked on Today. The time is taken on
+ * today's date, unless that lies before the session started: then it means tomorrow (a night
+ * shift that started at 22:00 and ends at 06:00). The main process schedules any future time.
+ * Returns NaN when no reading works, i.e. the session would run longer than a session may.
+ */
+export function clockOutTs(hhmm: string, startTs: number, now: number): number {
+  const today = dateKey(now)
+  let at = tsFor(today, hhmm)
+  if (at <= startTs) at = tsFor(addDays(today, 1), hhmm)
+  return at > startTs && at - startTs <= MAX_SESSION_MS ? at : NaN
+}
+
+/**
+ * Why these times cannot be saved, and which side gets the red border; undefined when they are fine.
+ * The rules are the shared ones the main process enforces (overlaps are left to it: the editor
+ * does not see the other sessions).
+ */
+export function draftProblem(startTs: number, endTs: number | null, now: number): { text: string; field: 'start' | 'end' | 'both' } | undefined {
+  const text = sessionProblem({ startTs, endTs }, [], now)
+  if (!text) return undefined
+  // A start that is wrong on its own is the start's fault; a session too long is both; the rest is the end.
+  if (sessionProblem({ startTs, endTs: null }, [], now)) return { text, field: 'start' }
+  if (endTs !== null && endTs - startTs > MAX_SESSION_MS) return { text, field: 'both' }
+  return { text, field: 'end' }
+}

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { cx } from './cx'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -20,11 +20,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
   size?: ButtonSize
   icon?: ReactNode
+  ref?: Ref<HTMLButtonElement>
 }
 
-export function Button({ variant = 'secondary', size = 'md', icon, className, children, ...rest }: ButtonProps) {
+export function Button({ variant = 'secondary', size = 'md', icon, className, children, ref, ...rest }: ButtonProps) {
   return (
     <button
+      ref={ref}
       type="button"
       {...rest}
       className={cx(

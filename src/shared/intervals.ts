@@ -40,3 +40,18 @@ export function overlappingIds(sessions: Session[], now: number): Set<number> {
   }
   return out
 }
+
+/**
+ * Each interval less the time an earlier one (by start) already covers, in start order, so the
+ * parts add up to the union: time two sessions share is counted for the one that started first.
+ */
+export function exclusiveParts<T extends Interval>(list: T[]): { item: T; ms: number }[] {
+  let covered = -Infinity
+  return [...list]
+    .sort((x, y) => x.a - y.a)
+    .map((item) => {
+      const ms = Math.max(0, item.b - Math.max(item.a, covered))
+      covered = Math.max(covered, item.b)
+      return { item, ms }
+    })
+}

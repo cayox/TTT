@@ -25,19 +25,16 @@ describe('pickAsset', () => {
   it('returns null when nothing fits', () => expect(pickAsset({ assets: [asset('TTT-1.0.0-x64.zip')] }, 'arm64')).toBeNull())
   it('reads the published sha256 digest', () =>
     expect(pickAsset({ assets: [asset('a-arm64.zip', { digest: `sha256:${'A'.repeat(64)}` })] }, 'arm64')?.sha256).toBe('a'.repeat(64)))
-  it('ignores a digest in another format', () =>
-    expect(pickAsset({ assets: [asset('a-arm64.zip', { digest: 'md5:abc' })] }, 'arm64')?.sha256).toBeNull())
+  it('ignores a digest in another format', () => expect(pickAsset({ assets: [asset('a-arm64.zip', { digest: 'md5:abc' })] }, 'arm64')?.sha256).toBeNull())
 })
 
 describe('parseReleases', () => {
   const list = [release('v0.9.0'), release('v1.2.0'), release('v1.1.0'), release('v1.0.0')]
 
-  it('keeps only newer releases, newest first', () =>
-    expect(parseReleases(list, '1.0.0', 'arm64').map((r) => r.version)).toEqual(['1.2.0', '1.1.0']))
+  it('keeps only newer releases, newest first', () => expect(parseReleases(list, '1.0.0', 'arm64').map((r) => r.version)).toEqual(['1.2.0', '1.1.0']))
   it('returns nothing when up to date', () => expect(parseReleases(list, '1.2.0', 'arm64')).toEqual([]))
   it('skips drafts', () => expect(parseReleases([release('v2.0.0', { draft: true })], '1.0.0', 'arm64')).toEqual([]))
-  it('hides prereleases from a stable install', () =>
-    expect(parseReleases([release('v2.0.0-beta.1', { prerelease: true })], '1.0.0', 'arm64')).toEqual([]))
+  it('hides prereleases from a stable install', () => expect(parseReleases([release('v2.0.0-beta.1', { prerelease: true })], '1.0.0', 'arm64')).toEqual([]))
   it('offers prereleases to someone already on one', () =>
     expect(parseReleases([release('v2.0.0-beta.2', { prerelease: true })], '2.0.0-beta.1', 'arm64').map((r) => r.version)).toEqual(['2.0.0-beta.2']))
   it('parses the release body into changelog groups', () =>

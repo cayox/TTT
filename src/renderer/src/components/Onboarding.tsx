@@ -3,12 +3,15 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChartLineUp, Play, Plus, Timer, WifiHigh, WifiSlash, X } from '@phosphor-icons/react'
 import { BrandMark, Button, ColorPicker, DurationField, Input, ProjectDot, Toggle, Wordmark, cx } from './ui'
 import { WeekEditor } from './WeekEditor'
-import { SETTINGS_CHANGED, isTyping, useTracker } from '../lib/tracker'
+import { SETTINGS_CHANGED, useTracker } from '../lib/tracker'
+import { isTyping } from '../lib/keys'
+import { autoTrackWhere } from '../lib/autoTrack'
 import { errorText, useToast } from '../lib/toast'
 import { PROJECT_COLORS } from '../../../shared/types'
-import type { CurrentNetwork, LocationStatus, ProjectColor, Schedule, Settings } from '../../../shared/types'
+import type { CurrentNetwork, LocationStatus, Schedule, Settings } from '../../../shared/types'
 import { formatDurationLong } from '../../../shared/format'
-import { hoursInMonth, monthOf, setHoursAt } from '../../../shared/hours'
+import { hoursInMonth, monthOf } from '../../../shared/hours'
+import { autoStepPatch, draftHours, planProjects, savedDrafts, type DraftProject } from './onboardingPlan'
 
 /** Window event that reopens the welcome flow (Settings > General). */
 export const OPEN_ONBOARDING = 'ttt-onboarding'
@@ -20,14 +23,6 @@ const STEPS = [
   { id: 'auto', label: 'Automatic tracking' },
   { id: 'ready', label: 'Ready' }
 ] as const
-
-interface DraftProject {
-  id?: number
-  name: string
-  color: ProjectColor
-  /** Monthly hours in minutes; required (0 is fine), null = not set yet. */
-  hoursMin: number | null
-}
 
 /** A named project still needs its monthly hours. */
 const needsHours = (d: DraftProject): boolean => !!d.name.trim() && d.hoursMin === null
@@ -41,11 +36,22 @@ function StepHeader({ title, children }: { title: string; children?: ReactNode }
   )
 }
 
-function ScheduleStep({ schedule, setSchedule, weekStart, setWeekStart }: { schedule: Schedule; setSchedule: (s: Schedule) => void; weekStart: 0 | 6; setWeekStart: (w: 0 | 6) => void }) {
+function ScheduleStep({
+  schedule,
+  setSchedule,
+  weekStart,
+  setWeekStart
+}: {
+  schedule: Schedule
+  setSchedule: (s: Schedule) => void
+  weekStart: 0 | 6
+  setWeekStart: (w: 0 | 6) => void
+}) {
   return (
     <>
       <StepHeader title="What does your work week look like?">
-        Which days you work and how long, relative to each other. TTT spreads your monthly hours over the days this way, compares what you work with them and keeps the difference as your overtime balance. Drag the bars or pick a preset.
+        Which days you work and how long, relative to each other. TTT spreads your monthly hours over the days this way, compares what you work with them and
+        keeps the difference as your overtime balance. Drag the bars or pick a preset.
       </StepHeader>
       <WeekEditor schedule={schedule} onChange={setSchedule} weekStart={weekStart} onWeekStart={setWeekStart} />
     </>
@@ -66,11 +72,12 @@ function ProjectsStep({ drafts, setDrafts }: { drafts: DraftProject[]; setDrafts
   return (
     <>
       <StepHeader title="What are you working on?">
-        Every session belongs to a project, so you can see where your time went. Give each one the hours your contract sets per month; together they are your monthly target. One is enough to start; the first one is your default.
+        Every session belongs to a project, so you can see where your time went. Give each one the hours your contract sets per month; together they are your
+        monthly target. One is enough to start; the first one is your default.
       </StepHeader>
       <ul className="flex flex-col gap-2.5">
         {drafts.map((d, i) => (
-          <li key={i} className="flex items-center gap-3 rounded-xl border border-line bg-raised p-2.5 pl-3.5 shadow-card">
+          <li key={i} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised p-2.5 pl-3.5 shadow-card">
             <ProjectDot color={d.color} className="size-2.5" />
             <div className="w-48">
               <Input
@@ -85,14 +92,25 @@ function ProjectsStep({ drafts, setDrafts }: { drafts: DraftProject[]; setDrafts
             <ColorPicker label={`Color for ${d.name || `project ${i + 1}`}`} colors={PROJECT_COLORS} value={d.color} onChange={(c) => edit(i, { color: c })} />
             <span className="flex-1" />
             <span className="flex items-center gap-2 text-xs text-muted">
-              <DurationField ariaLabel={`Monthly hours for ${d.name || `project ${i + 1}`} (hours:minutes)`} value={d.hoursMin} step={60} max={744 * 60} onChange={(m) => edit(i, { hoursMin: m })} />
+              <DurationField
+                ariaLabel={`Monthly hours for ${d.name || `project ${i + 1}`} (hours:minutes)`}
+                value={d.hoursMin}
+                step={60}
+                max={744 * 60}
+                onChange={(m) => edit(i, { hoursMin: m })}
+              />
               <span className={cx(needsHours(d) && 'font-medium text-under')}>a month</span>
             </span>
             {i === 0 ? (
               <span className="pr-2 text-[11px] text-faint">Default</span>
             ) : (
               !d.id && (
-                <button type="button" aria-label={`Remove ${d.name || 'project'}`} onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} className="no-drag grid size-7 place-items-center rounded-md text-faint hover:bg-sunken hover:text-fg">
+                <button
+                  type="button"
+                  aria-label={`Remove ${d.name || 'project'}`}
+                  onClick={() => setDrafts(drafts.filter((_, j) => j !== i))}
+                  className="no-drag grid size-7 place-items-center rounded-md text-faint hover:bg-sunken hover:text-fg"
+                >
                   <X size={13} />
                 </button>
               )
@@ -130,7 +148,10 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
   useEffect(() => {
     const live = { current: true }
     load(live)
-    window.api['wifi:locationStatus']().then((s) => live.current && setLoc(s), () => undefined)
+    window.api['wifi:locationStatus']().then(
+      (s) => live.current && setLoc(s),
+      () => undefined
+    )
     return () => {
       live.current = false
     }
@@ -206,7 +227,13 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
             }}
           >
             <div className="w-64">
-              <Input aria-label="Work network name" placeholder={connected ? 'e.g. Office' : 'Network name'} value={name} onChange={(e) => setName(e.target.value)} disabled={!settings.autoTrack} />
+              <Input
+                aria-label="Work network name"
+                placeholder={connected ? 'e.g. Office' : 'Network name'}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={!settings.autoTrack}
+              />
             </div>
             <Button type="submit" size="sm" variant={settings.workSsids.length ? 'secondary' : 'primary'} disabled={!name.trim() || !settings.autoTrack}>
               {connected ? 'This is my work network' : 'Add network'}
@@ -236,7 +263,12 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
           )}
         </div>
         <div className="p-4">
-          <Toggle checked={settings.launchAtLogin} onChange={(v) => patch({ launchAtLogin: v })} label="Open at login" description="TTT starts quietly in the menu bar, so it is there when you arrive." />
+          <Toggle
+            checked={settings.launchAtLogin}
+            onChange={(v) => patch({ launchAtLogin: v })}
+            label="Open at login"
+            description="TTT starts quietly in the menu bar, so it is there when you arrive."
+          />
         </div>
       </div>
     </>
@@ -262,7 +294,7 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
         </span>
       )
     },
-    { label: 'Automatic tracking', value: settings.autoTrack && settings.workSsids.length ? settings.workSsids.join(', ') : 'Off' }
+    { label: 'Automatic tracking', value: autoTrackWhere(settings).join(', ') || 'Off' }
   ]
   return (
     <>
@@ -278,13 +310,15 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
       <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-4 text-[13px]">
         <BrandMark size={22} className="mt-px text-fg" />
         <p className="max-w-[52ch] text-muted">
-          <span className="font-medium text-fg">Look for the ring in your menu bar.</span> It fills up as you work through the day, shows a dot while the timer runs, and starts or pauses with one click.
+          <span className="font-medium text-fg">Look for the ring in your menu bar.</span> It fills up as you work through the day, shows a dot while the timer
+          runs, and starts or pauses with one click.
         </p>
         <span className="grid size-[22px] place-items-center text-accent">
           <Timer size={20} />
         </span>
         <p className="max-w-[52ch] text-muted">
-          <span className="font-medium text-fg">Shortcuts.</span> <kbd>⌘↩</kbd> starts or pauses from anywhere in the app, <kbd>⌘1</kbd> to <kbd>⌘4</kbd> switch pages.
+          <span className="font-medium text-fg">Shortcuts.</span> <kbd>⌘↩</kbd> starts or pauses from anywhere in the app, <kbd>⌘1</kbd> to <kbd>⌘4</kbd> switch
+          pages.
         </p>
       </div>
     </>
@@ -329,6 +363,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const [schedule, setSchedule] = useState<Schedule | null>(null)
   const [settings, setSettings] = useState<Settings | null>(liveSettings)
+  /** The settings as saved, so a step only writes what was changed in it. */
+  const saved = useRef<Settings | null>(null)
   const [drafts, setDrafts] = useState<DraftProject[]>([])
 
   useEffect(() => {
@@ -336,12 +372,18 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       ([sch, s, ps]) => {
         setSchedule(sch)
         setSettings(s)
+        saved.current = s
         const active = ps.filter((p) => !p.archived)
         const def = active.find((p) => p.id === s.defaultProjectId) ?? active[0]
         const ordered = def ? [def, ...active.filter((p) => p !== def)] : active
         setDrafts(
           ordered.length
-            ? ordered.map((p) => ({ id: p.id, name: p.name, color: p.color, hoursMin: s.projectHours[String(p.id)]?.length ? hoursInMonth(s.projectHours[String(p.id)], monthOf(Date.now())) : null }))
+            ? ordered.map((p) => ({
+                id: p.id,
+                name: p.name,
+                color: p.color,
+                hoursMin: s.projectHours[String(p.id)]?.length ? hoursInMonth(s.projectHours[String(p.id)], monthOf(Date.now())) : null
+              }))
             : [{ name: '', color: 'brass', hoursMin: null }]
         )
       },
@@ -353,7 +395,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const patch = useCallback((p: Partial<Settings>) => setSettings((s) => (s ? { ...s, ...p } : s)), [])
 
   const saveSettings = async (p: Partial<Settings>): Promise<void> => {
+    if (!Object.keys(p).length) return
     await window.api['settings:set'](p)
+    if (saved.current) saved.current = { ...saved.current, ...p }
     window.dispatchEvent(new Event(SETTINGS_CHANGED))
   }
 
@@ -364,29 +408,25 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       await window.api['schedule:set'](schedule)
       await saveSettings({ weekStart: settings.weekStart })
     } else if (id === 'projects') {
-      const saved: DraftProject[] = []
-      for (const d of drafts) {
-        const name = d.name.trim()
-        if (!name) continue
-        if (d.id) {
-          const cur = projects.find((p) => p.id === d.id)
-          if (!cur || cur.name !== name || cur.color !== d.color) await window.api['projects:update'](d.id, { name, color: d.color })
-          saved.push({ ...d, name })
-        } else {
-          const p = await window.api['projects:add']({ name, color: d.color })
-          saved.push({ id: p.id, name: p.name, color: p.color, hoursMin: d.hoursMin })
+      const created: Record<number, number> = {}
+      for (const step of planProjects(drafts, projects)) {
+        if (step.kind === 'update') await window.api['projects:update'](step.id, { name: step.name, color: step.color })
+        else {
+          const p = await window.api['projects:add']({ name: step.name, color: step.color })
+          created[step.index] = p.id
+          // Recorded at once: if a later call fails, Continue must update this project, not create it again.
+          setDrafts((ds) => ds.map((d, j) => (j === step.index ? { ...d, id: p.id } : d)))
         }
       }
-      setDrafts(saved)
+      const done = savedDrafts(drafts, created)
+      setDrafts(done)
       // The hours in effect now; earlier changes in their history stay as they are.
       const fresh = await window.api['settings:get']()
-      const projectHours = { ...fresh.projectHours }
-      for (const d of saved) if (d.id && d.hoursMin !== null) projectHours[String(d.id)] = setHoursAt(projectHours[String(d.id)], monthOf(Date.now()), d.hoursMin)
+      const projectHours = draftHours(done, fresh.projectHours, monthOf(Date.now()))
       setSettings({ ...settings, projectHours })
-      await saveSettings({ projectHours, ...(saved[0]?.id ? { defaultProjectId: saved[0].id } : {}) })
+      await saveSettings({ projectHours, ...(done[0]?.id !== undefined ? { defaultProjectId: done[0].id } : {}) })
     } else if (id === 'auto') {
-      const { autoTrack, workSsids, networkRouters, launchAtLogin } = settings
-      await saveSettings({ autoTrack: autoTrack && workSsids.length > 0, workSsids, networkRouters, launchAtLogin })
+      await saveSettings(autoStepPatch(saved.current ?? settings, settings))
     }
   }
 
@@ -476,7 +516,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           </ol>
           <span className="flex-1" />
           {!last && (
-            <button type="button" onClick={() => void finish(false)} disabled={busy} className="no-drag self-start rounded px-2 text-xs text-faint hover:text-fg">
+            <button
+              type="button"
+              onClick={() => void finish(false)}
+              disabled={busy}
+              className="no-drag self-start rounded px-2 text-xs text-faint hover:text-fg"
+            >
               Skip setup
             </button>
           )}
@@ -487,7 +532,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             {ready ? (
               <div key={id} className="flex flex-col" style={{ animation: `ttt-step-${dir > 0 ? 'next' : 'back'} 420ms var(--ease-out-expo) both` }}>
                 {id === 'welcome' && <WelcomeStep />}
-                {id === 'schedule' && <ScheduleStep schedule={schedule} setSchedule={setSchedule} weekStart={settings.weekStart} setWeekStart={(w) => patch({ weekStart: w })} />}
+                {id === 'schedule' && (
+                  <ScheduleStep schedule={schedule} setSchedule={setSchedule} weekStart={settings.weekStart} setWeekStart={(w) => patch({ weekStart: w })} />
+                )}
                 {id === 'projects' && <ProjectsStep drafts={drafts} setDrafts={setDrafts} />}
                 {id === 'auto' && <AutoStep settings={settings} patch={patch} />}
                 {id === 'ready' && <ReadyStep schedule={schedule} drafts={drafts} settings={settings} />}

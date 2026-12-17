@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # Let new versions settle for a week before proposing them.
+    cooldown:
+      default-days: 7
+    groups:
+      # Minor and patch updates arrive as one pull request; major ones come one by one.
+      npm:
+        update-types: [minor, patch]
+    ignore:
+      # typescript-eslint needs the TypeScript 6 compiler API; TypeScript 7 does not have it yet.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

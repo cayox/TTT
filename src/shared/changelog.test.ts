@@ -50,6 +50,8 @@ it('changelogSince returns only newer entries', () => {
 
 it('entryToMarkdown round-trips an entry body', () => {
   const md = entryToMarkdown(parseChangelog(MD)[0])
-  expect(md).toBe('### Added\n- Automatic updates from GitHub releases\n- A changelog you can read before updating\n\n### Fixed\n- The menu bar icon no longer opens the window')
+  expect(md).toBe(
+    '### Added\n- Automatic updates from GitHub releases\n- A changelog you can read before updating\n\n### Fixed\n- The menu bar icon no longer opens the window'
+  )
   expect(parseSections(md)).toEqual(parseChangelog(MD)[0].groups)
 })

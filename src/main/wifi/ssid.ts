@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,10 +10,28 @@ function run(cmd: string, args: string[], timeout = 4000): Promise<string | null
   })
 }
 
-async function wifiDevice(): Promise<string> {
-  const out = await run('networksetup', ['-listallhardwareports'])
-  const m = out?.match(/Hardware Port: (?:Wi-Fi|AirPort)\s*\nDevice: (\w+)/)
-  return m?.[1] ?? 'en0'
+/**
+ * System tools by absolute path, like the updater: what is on PATH (Homebrew, a shell profile) must
+ * not decide what runs. These are where macOS has kept them for many releases.
+ */
+const NETWORKSETUP = '/usr/sbin/networksetup'
+const ROUTE = '/sbin/route'
+const ARP = '/usr/sbin/arp'
+const PING = '/sbin/ping'
+
+/** The Wi-Fi interface hardly ever changes, so it is looked up once an hour rather than at every poll. */
+const DEVICE_TTL_MS = 3600000
+let device: { name: string; at: number } | null = null
+
+export function parseWifiDevice(out: string | null): string | null {
+  return out?.match(/Hardware Port: (?:Wi-Fi|AirPort)\s*\nDevice: (\w+)/)?.[1] ?? null
+}
+
+async function wifiDevice(now = Date.now()): Promise<string> {
+  if (device && now - device.at < DEVICE_TTL_MS) return device.name
+  const name = parseWifiDevice(await run(NETWORKSETUP, ['-listallhardwareports'])) ?? 'en0'
+  device = { name, at: now }
+  return name
 }
 
 export function parseNetworksetup(out: string): string | null {
@@ -25,15 +44,13 @@ const HELPER_APP = 'TTT Location.app'
 const HELPER_BIN = join(HELPER_APP, 'Contents', 'MacOS', 'ssid-helper')
 
 /**
- * Optional CoreWLAN helper app (see helper/ssid.swift): TTT_SSID_HELPER, the packaged app's
- * resources, or build/ so `npm run dev` uses the same bundle.
+ * Optional CoreWLAN helper app (see helper/ssid.swift): the packaged app's resources. In development
+ * also TTT_SSID_HELPER or build/, so `npm run dev` uses the same bundle; a packaged app ignores
+ * both, so neither the environment nor the working directory can swap in another program.
  */
 export function helperPath(): string | null {
-  const candidates = [
-    process.env.TTT_SSID_HELPER,
-    join(process.resourcesPath ?? '', HELPER_BIN),
-    join(process.cwd(), 'build', HELPER_BIN)
-  ]
+  const packaged = join(process.resourcesPath ?? '', HELPER_BIN)
+  const candidates = app?.isPackaged === false ? [process.env.TTT_SSID_HELPER, packaged, join(process.cwd(), 'build', HELPER_BIN)] : [packaged]
   return candidates.find((p): p is string => !!p && existsSync(p)) ?? null
 }
 
@@ -65,7 +82,7 @@ async function viaHelper(): Promise<string | null> {
 
 export async function getCurrentSsid(): Promise<string | null> {
   const dev = await wifiDevice()
-  const out = await run('networksetup', ['-getairportnetwork', dev])
+  const out = await run(NETWORKSETUP, ['-getairportnetwork', dev])
   const s = out ? parseNetworksetup(out) : null
   return s ?? (await viaHelper())
 }
@@ -78,7 +95,12 @@ export function parseRouteGateway(out: string): string | null {
 /** `arp -n <ip>` -> normalized MAC ("60:b5:8d:96:36:fa"), padding single-digit octets. */
 export function parseArpMac(out: string): string | null {
   const m = out.match(/ at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})/i)
-  return m ? m[1].split(':').map((x) => x.padStart(2, '0').toLowerCase()).join(':') : null
+  return m
+    ? m[1]
+        .split(':')
+        .map((x) => x.padStart(2, '0').toLowerCase())
+        .join(':')
+    : null
 }
 
 /**
@@ -86,13 +108,13 @@ export function parseArpMac(out: string): string | null {
  * default router's MAC address is still readable and is stable per network, so it serves as a fallback id.
  */
 export async function getCurrentNetwork(): Promise<CurrentNetwork> {
-  const [ssid, route] = await Promise.all([getCurrentSsid(), run('route', ['-n', 'get', 'default'])])
+  const [ssid, route] = await Promise.all([getCurrentSsid(), run(ROUTE, ['-n', 'get', 'default'])])
   const gateway = route ? parseRouteGateway(route) : null
-  let routerId = gateway ? parseArpMac((await run('arp', ['-n', gateway])) ?? '') : null
+  let routerId = gateway ? parseArpMac((await run(ARP, ['-n', gateway])) ?? '') : null
   // The ARP cache forgets idle entries; one ping puts the router back so it can be read.
   if (gateway && !routerId) {
-    await run('ping', ['-c', '1', '-t', '1', gateway], 2500)
-    routerId = parseArpMac((await run('arp', ['-n', gateway])) ?? '')
+    await run(PING, ['-c', '1', '-t', '1', gateway], 2500)
+    routerId = parseArpMac((await run(ARP, ['-n', gateway])) ?? '')
   }
   return { ssid, routerId, gateway }
 }

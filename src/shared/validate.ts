@@ -40,3 +40,25 @@ export function sessionProblem(s: { startTs: number; endTs: number | null }, oth
   if (clash) return `It overlaps the session ${when(clash.startTs, now)}–${clash.endTs ? formatClock(clash.endTs) : 'now'}`
   return null
 }
+
+/** Earliest time an imported session may start: anything before is a broken or made-up value. */
+export const EARLIEST_TS = Date.UTC(2000, 0, 1)
+
+const DAY_KINDS = ['holiday', 'vacation', 'sick', 'custom']
+
+/** True for a real calendar date written 'YYYY-MM-DD' (2026-02-30 and 2026-13-45 are not). */
+export function isCalendarDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const [y, m, d] = v.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d))
+  return y >= 1970 && y <= 2200 && t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d
+}
+
+/** Why a day marker cannot be saved, or null when it can. Expected minutes are null (use the schedule) or 0–24 h. */
+export function overrideProblem(o: { date: unknown; kind: unknown; expectedMinutes: unknown }): string | null {
+  if (!isCalendarDate(o.date)) return `${String(o.date)} is not a date`
+  if (!DAY_KINDS.includes(o.kind as string)) return `Unknown kind of day: ${String(o.kind)}`
+  const m = o.expectedMinutes
+  if (m !== null && !(typeof m === 'number' && Number.isInteger(m) && m >= 0 && m <= 1440)) return 'Expected minutes must be between 0 and 24 hours'
+  return null
+}

@@ -21,8 +21,11 @@ export interface AwayDeps {
   maxSessionHours: () => number
   /** Asks what to do with the time away; resolves with the choice. */
   ask: (info: AwayInfo) => Promise<AwayChoice>
-  /** Ends the running session at ts (and keeps it paused). */
-  stopAt: (ts: number) => void
+  /**
+   * Ends the running session at ts. `resuming` is true when it is only split around the time away
+   * and resumeAt follows right away: that is not a clock-out, so a planned stop and auto-tracking stay as they are.
+   */
+  stopAt: (ts: number, resuming?: boolean) => void
   /** Starts a new session like `like` at ts. */
   resumeAt: (ts: number, like: Session) => void
   /** Forgotten session: stopped while away, or still running for very long. */
@@ -58,7 +61,7 @@ export function createAwayWatcher(d: AwayDeps) {
       if (!still || still.id !== cur.id) return
       if (choice === 'dropPause') d.stopAt(from)
       else if (choice === 'dropContinue') {
-        d.stopAt(from)
+        d.stopAt(from, true)
         d.resumeAt(Math.max(to, from + 1), cur)
       }
     } finally {

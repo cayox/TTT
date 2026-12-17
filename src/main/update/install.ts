@@ -4,6 +4,7 @@ import { accessSync, constants } from 'node:fs'
 import { readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { swapScript } from './script'
+import { updateLogFile, updateResultFile } from './outcome'
 
 function run(cmd: string, args: string[], timeout = 120000): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -49,11 +50,32 @@ export async function stageUpdate(zipPath: string, dir: string, expectedVersion:
   return staged
 }
 
+export interface InstallJob {
+  /** The unpacked, verified new bundle. */
+  staged: string
+  /** The installed bundle to replace. */
+  target: string
+  version: string
+  /** Where to write the script; its directory is removed by the script when it is done. */
+  scriptPath: string
+  /** The app's log directory: the script appends to update.log there and leaves its outcome (outcome.ts). */
+  logDir: string
+}
+
 /**
  * Swaps the bundle from a detached shell script (see script.ts): the app has to be gone before it
  * can be replaced, so the script waits for this process to exit and starts the new version itself.
  */
-export async function installAndRestart(staged: string, target: string, scriptPath: string): Promise<void> {
-  await writeFile(scriptPath, swapScript({ pid: process.pid, target, staged, stageDir: dirname(scriptPath) }), { mode: 0o755 })
-  spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' }).unref()
+export async function installAndRestart(job: InstallJob): Promise<void> {
+  const script = swapScript({
+    pid: process.pid,
+    target: job.target,
+    staged: job.staged,
+    stageDir: dirname(job.scriptPath),
+    version: job.version,
+    logFile: updateLogFile(job.logDir),
+    resultFile: updateResultFile(job.logDir)
+  })
+  await writeFile(job.scriptPath, script, { mode: 0o755 })
+  spawn('/bin/sh', [job.scriptPath], { detached: true, stdio: 'ignore' }).unref()
 }

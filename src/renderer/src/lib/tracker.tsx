@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Project, Session, Settings } from '../../../shared/types'
 import { errorText, useToast } from './toast'
@@ -18,8 +18,6 @@ interface Tracker {
   suggestedProjectId: number | null
   /** Pick the project: moves the running session, or sets the one the next Start uses. */
   chooseProject: (id: number) => Promise<void>
-  /** Ticks every second while a session runs. */
-  now: number
   busy: boolean
   toggle: () => Promise<void>
   /** When the running session is set to clock out, epoch ms; null = not planned. */
@@ -27,9 +25,15 @@ interface Tracker {
   /** Clock out at ts: now or earlier ends the session right away, later schedules it. */
   stopAt: (ts: number) => Promise<void>
   cancelPlannedStop: () => Promise<void>
+  /** Why the very first load failed; null once anything loaded. Later failures keep the last known state. */
+  loadError: string | null
+  /** Loads everything again, e.g. from the error screen. */
+  reload: () => Promise<void>
 }
 
 const Ctx = createContext<Tracker | null>(null)
+/** The clock lives in its own context so only what shows a live time re-renders every second. */
+const NowCtx = createContext<number | null>(null)
 
 /** Configured default if active, else the first active project (mirrors the main process). */
 export function resolveDefault(projects: Project[], settings: Settings | null): number | null {
@@ -46,7 +50,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const [picked, setPicked] = useState<number | null>(null)
   const [suggested, setSuggested] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const [now, setNow] = useState(Date.now())
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const loaded = useRef(false)
   const toast = useToast()
 
   const refresh = useCallback(async () => {
@@ -63,8 +68,11 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       setPlannedStop(ps)
       setSettings(s)
       setProjects(p)
-    } catch {
-      /* keep last known state */
+      loaded.current = true
+      setLoadError(null)
+    } catch (e) {
+      // Without a first load there is nothing to show: say why. Later, keep the last known state.
+      if (!loaded.current) setLoadError(errorText(e))
     }
   }, [])
 
@@ -87,21 +95,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(SETTINGS_CHANGED, on)
     }
   }, [refresh])
-
-  const running = !!current
-  // Every second while running; otherwise every 30 s, so the pages still roll over to a new day.
-  useEffect(() => {
-    setNow(Date.now())
-    const iv = setInterval(() => setNow(Date.now()), running ? 1000 : 30000)
-    const wake = (): void => setNow(Date.now())
-    window.addEventListener('focus', wake)
-    document.addEventListener('visibilitychange', wake)
-    return () => {
-      clearInterval(iv)
-      window.removeEventListener('focus', wake)
-      document.removeEventListener('visibilitychange', wake)
-    }
-  }, [running])
 
   const pickedValid = projects.some((p) => p.id === picked && !p.archived)
   const suggestedValid = projects.some((p) => p.id === suggested && !p.archived)
@@ -161,19 +154,57 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => {
     const byId = new Map(projects.map((p) => [p.id, p]))
     const projectById = (id: number | null | undefined): Project | undefined => (id == null ? undefined : byId.get(id))
-    return { current, settings, projects, projectById, nextProjectId, suggestedProjectId, chooseProject, now, busy, toggle, plannedStop, stopAt, cancelPlannedStop }
-  }, [current, settings, projects, nextProjectId, suggestedProjectId, chooseProject, now, busy, toggle, plannedStop, stopAt, cancelPlannedStop])
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+    return {
+      current,
+      settings,
+      projects,
+      projectById,
+      nextProjectId,
+      suggestedProjectId,
+      chooseProject,
+      busy,
+      toggle,
+      plannedStop,
+      stopAt,
+      cancelPlannedStop,
+      loadError,
+      reload: refresh
+    }
+  }, [current, settings, projects, nextProjectId, suggestedProjectId, chooseProject, busy, toggle, plannedStop, stopAt, cancelPlannedStop, loadError, refresh])
+  return (
+    <Ctx.Provider value={value}>
+      <NowProvider running={!!current}>{children}</NowProvider>
+    </Ctx.Provider>
+  )
+}
+
+/** Every second while a session runs; otherwise every 30 s, so the pages still roll over to a new day. */
+function NowProvider({ running, children }: { running: boolean; children: ReactNode }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    setNow(Date.now())
+    const iv = setInterval(() => setNow(Date.now()), running ? 1000 : 30000)
+    const wake = (): void => setNow(Date.now())
+    window.addEventListener('focus', wake)
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      clearInterval(iv)
+      window.removeEventListener('focus', wake)
+      document.removeEventListener('visibilitychange', wake)
+    }
+  }, [running])
+  return <NowCtx.Provider value={now}>{children}</NowCtx.Provider>
+}
+
+/** The current time, ticking every second while a session runs. Only for components that show a live time. */
+export function useNow(): number {
+  const v = useContext(NowCtx)
+  if (v === null) throw new Error('useNow outside TrackerProvider')
+  return v
 }
 
 export function useTracker(): Tracker {
   const v = useContext(Ctx)
   if (!v) throw new Error('useTracker outside TrackerProvider')
   return v
-}
-
-/** True when a keyboard event is aimed at a text field, so page shortcuts should not fire. */
-export function isTyping(e: KeyboardEvent): boolean {
-  const t = e.target as HTMLElement | null
-  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
 }

@@ -7,9 +7,15 @@
 # left at "not determined". LSUIElement keeps it out of the Dock; TTT registers it with Launch
 # Services before asking (src/main/wifi/location.ts). Keep the strings in sync with extendInfo in
 # electron-builder.yml.
-set -e
+set -eu
 cd "$(dirname "$0")"
 src=../src/main/wifi/helper/ssid.swift
+
+for tool in swiftc lipo codesign node; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "make-helper.sh: $tool not found (needs macOS with the Xcode command line tools)" >&2; exit 1; }
+done
+[ -f "$src" ] || { echo "make-helper.sh: $src is missing" >&2; exit 1; }
+
 app="TTT Location.app"
 version=$(node -p "require('../package.json').version")
 tmp=$(mktemp -d)

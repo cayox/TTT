@@ -7,32 +7,61 @@ export interface SwapOptions {
   target: string
   /** The unpacked new `.app`. */
   staged: string
-  /** Temporary directory holding the download; removed when the swap is done. */
+  /** Temporary directory holding the download and this script; removed when the script ends. */
   stageDir: string
-  /** Command that starts the new version; only tests need to override it. */
+  /** The version being installed, for the log. */
+  version: string
+  /** Log file the script appends to, so a failed update leaves a trace. */
+  logFile: string
+  /** File the script writes its outcome to, read and removed by the app at its next launch (see outcome.ts). */
+  resultFile: string
+  /** How long to wait for the app to quit, in tenths of a second. */
+  waitTenths?: number
+  /** Tools, overridable so tests can run where macOS's are missing. */
   open?: string
+  ditto?: string
+  codesign?: string
 }
 
 /**
  * The shell script that replaces the app bundle. It runs detached, after TTT quits, so it cannot
- * be part of the app itself. A failed swap puts the old bundle back, so a half-updated app is not
- * a state you can end up in.
+ * be part of the app itself. Every way out of it starts TTT again and leaves either the new
+ * version, verified, or the old one: a half-updated app is not a state you can end up in.
  *
  * Every tool is called by absolute path: this script has to work whatever is on PATH, and a
  * `xattr` from Homebrew or Python does not take the same options as the one in /usr/bin.
  */
-export function swapScript({ pid, target, staged, stageDir, open = '/usr/bin/open' }: SwapOptions): string {
+export function swapScript(o: SwapOptions): string {
+  const { open = '/usr/bin/open', ditto = '/usr/bin/ditto', codesign = '/usr/bin/codesign', waitTenths = 300 } = o
   return `#!/bin/sh
 # Written by TTT to replace itself; safe to delete.
-pid=${pid}
-target=${q(target)}
-staged=${q(staged)}
-backup=${q(`${target}.old`)}
-stage=${q(stageDir)}
+pid=${Math.trunc(o.pid)}
+target=${q(o.target)}
+staged=${q(o.staged)}
+backup=${q(`${o.target}.old`)}
+stage=${q(o.stageDir)}
+version=${q(o.version)}
+log=${q(o.logFile)}
+result=${q(o.resultFile)}
 
-# Wait for TTT to quit, up to 30 seconds.
+say() {
+  printf '%s update %s: %s\\n' "$(/bin/date '+%Y-%m-%dT%H:%M:%S%z')" "$version" "$1" >> "$log" 2>/dev/null
+}
+
+# Records the outcome, starts TTT (new or old) and removes the download and this script.
+finish() {
+  say "$1: $2"
+  printf '%s\\n%s\\n' "$1" "$2" > "$result" 2>/dev/null
+  ${q(open)} "$target" || say "could not start $target"
+  /bin/rm -rf "$stage"
+  exit 0
+}
+
+say "waiting for TTT (pid $pid) to quit"
 i=0
-while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 300 ]; do
+while kill -0 "$pid" 2>/dev/null; do
+  # Never swap the bundle under a running app.
+  [ "$i" -ge ${Math.trunc(waitTenths)} ] && finish aborted "TTT did not quit, so nothing was changed"
   /bin/sleep 0.1
   i=$((i + 1))
 done
@@ -41,17 +70,17 @@ done
 /usr/bin/xattr -dr com.apple.quarantine "$staged" 2>/dev/null
 
 /bin/rm -rf "$backup"
-/bin/mv "$target" "$backup" || exit 1
-if /usr/bin/ditto "$staged" "$target"; then
+/bin/mv "$target" "$backup" || finish failed "could not move the installed app aside, so nothing was changed"
+
+# The copy is checked again: a full disk or a damaged copy must not replace a working app.
+if ${q(ditto)} "$staged" "$target" && ${q(codesign)} --verify --strict "$target"; then
   /bin/rm -rf "$backup"
-else
-  # Put the old version back: better the app you had than no app at all.
-  /bin/rm -rf "$target"
-  /bin/mv "$backup" "$target"
+  finish installed "installed"
 fi
 
-${q(open)} "$target"
-/bin/rm -rf "$stage"
-/bin/rm -f "$0"
+# Put the old version back: better the app you had than no app at all.
+/bin/rm -rf "$target"
+/bin/mv "$backup" "$target" && finish rolled-back "the new version did not copy or verify, so the old one was put back"
+finish failed "could not put the old version back; it is at $backup"
 `
 }

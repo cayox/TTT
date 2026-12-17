@@ -167,6 +167,18 @@ export function monthlyMinutes(hours: ProjectHours, month: string, projectIds: n
   return projectIds.reduce((a, id) => a + hoursInMonth(hours[String(id)], month), 0)
 }
 
+/**
+ * The monthly hours of the given projects per 'YYYY-MM', for makeTargets: null for a month before
+ * any of them has hours (none set yet, or all their changes start later), so the weekly schedule
+ * stays the target until monthly hours begin.
+ */
+export function monthlyHoursFor(hours: ProjectHours, projectIds: number[]): (month: string) => number | null {
+  return (month) => {
+    const set = projectIds.some((id) => (hours[String(id)] ?? []).some((c) => c.from === null || c.from <= month))
+    return set ? monthlyMinutes(hours, month, projectIds) : null
+  }
+}
+
 /** Whether any of the projects has monthly hours set; until one does, the weekly schedule is the target. */
 export function anyHoursSet(hours: ProjectHours, projectIds: number[]): boolean {
   return projectIds.some((id) => (hours[String(id)]?.length ?? 0) > 0)
@@ -201,11 +213,17 @@ export function endHours(changes: HoursChange[] | undefined, from: string): Hour
   return normalizeChanges([...(changes ?? []).filter((c) => c.from === null || c.from < from), { from, min: 0 }])
 }
 
-/** Undoes endHours: drops a final change to 0 that starts in `month` or later. */
+/**
+ * Undoes endHours when a project is restored: the hours it had before the final change to 0 apply
+ * again from `month`. When that change has not started yet (restored before it took effect) it is
+ * simply dropped; otherwise the months it was archived keep 0 and the hours carry on from `month`.
+ */
 export function resumeHours(changes: HoursChange[] | undefined, month: string): HoursChange[] {
   const list = changes ?? []
   const last = list[list.length - 1]
-  return last && list.length > 1 && last.min === 0 && last.from !== null && last.from >= month ? list.slice(0, -1) : list
+  if (!last || list.length < 2 || last.min !== 0 || last.from === null) return list
+  if (last.from >= month) return list.slice(0, -1)
+  return normalizeChanges([...list, { from: month, min: list[list.length - 2].min }])
 }
 
 /**

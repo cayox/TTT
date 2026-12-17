@@ -7,8 +7,9 @@ import { ToastProvider } from './lib/toast'
 import { TodayPage } from './pages/Today'
 import { HistoryPage } from './pages/History'
 import { StatsPage } from './pages/Stats'
-import { SettingsPage } from './pages/Settings'
+import { SettingsPage } from './pages/settings'
 import { NAVIGATE } from './lib/nav'
+import { ErrorScreen, PageBoundary } from './components/ErrorBoundary'
 
 const PAGES: Record<NavId, () => React.JSX.Element> = {
   today: TodayPage,
@@ -19,7 +20,7 @@ const PAGES: Record<NavId, () => React.JSX.Element> = {
 
 /** Shows the welcome flow on first run (or when reopened from Settings), the app otherwise. */
 function Root() {
-  const { settings } = useTracker()
+  const { settings, loadError, reload: retryLoad } = useTracker()
   const [active, setActive] = useState<NavId>('today')
   const [tour, setTour] = useState(false)
   /** Bumped when all data was replaced, so every page mounts fresh. */
@@ -44,7 +45,13 @@ function Root() {
   }, [])
 
   // Until settings arrive we cannot tell which one to show; an empty titlebar avoids a flash of the wrong one.
-  if (!settings) return <div className="drag h-14" />
+  if (!settings)
+    return (
+      <>
+        <div className="drag h-14" />
+        {loadError && <ErrorScreen title="TTT couldn't load your data" message={loadError} action="Try again" onAction={() => void retryLoad()} />}
+      </>
+    )
   if (tour || !settings.onboarded)
     return (
       <Onboarding
@@ -58,7 +65,9 @@ function Root() {
   return (
     <>
       <AppShell active={active} onNavigate={setActive}>
-        <Page key={`${active}-${reload}`} />
+        <PageBoundary key={`${active}-${reload}`}>
+          <Page />
+        </PageBoundary>
       </AppShell>
       <UpdateDialog />
     </>

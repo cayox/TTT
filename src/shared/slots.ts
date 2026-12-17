@@ -19,14 +19,27 @@ export function snapClock(hhmm: string, step: number): string {
   return `${pad2(Math.floor(snapped / 60))}:${pad2(snapped % 60)}`
 }
 
+const MINUTE = 60000
+
+/** Interval length in ms for a step (invalid steps: one hour, as minuteOptions offers only :00 then). */
+const stepMs = (step: number): number => (minuteOptions(step)[1] ?? 60) * MINUTE
+
+/**
+ * The local time offset at ts in ms (UTC+1 = 3600000). Grid math runs on epoch ms shifted by it
+ * instead of through local-time setters, which pick the wrong hour inside the hour repeated when
+ * daylight saving time ends.
+ */
+const offsetAt = (ts: number): number => -new Date(ts).getTimezoneOffset() * MINUTE
+
+/** Rounds ts on the local grid of `s` ms with `f`; the grid of an interval that divides an hour is the same on both sides of a DST change. */
+const onGrid = (ts: number, s: number, f: (x: number) => number): number => {
+  const off = offsetAt(ts)
+  return f((ts + off) / s) * s - off
+}
+
 /** First grid slot at or after ts (local time), as epoch ms. */
 export function nextSlot(ts: number, step: number): number {
-  const s = (minuteOptions(step)[1] ?? 60) * 60000
-  const d = new Date(ts)
-  d.setSeconds(0, 0)
-  const offset = d.getHours() * 3600000 + d.getMinutes() * 60000
-  const dayStart = d.getTime() - offset
-  return dayStart + Math.ceil((ts - dayStart) / s) * s
+  return onGrid(ts, stepMs(step), Math.ceil)
 }
 
 /** How tracked start and stop times are rounded to the interval. */
@@ -40,12 +53,6 @@ export const TRACK_ROUNDINGS: TrackRounding[] = ['off', 'nearest', 'up', 'down']
  */
 export function roundToStep(ts: number, step: number, mode: TrackRounding): number {
   if (mode === 'off') return ts
-  const d = new Date(ts)
-  d.setSeconds(0, 0)
-  const minute = d.getTime()
-  const s = (minuteOptions(step)[1] ?? 60) * 60000
-  const dayStart = minute - (d.getHours() * 3600000 + d.getMinutes() * 60000)
-  const slots = (minute - dayStart) / s
-  const n = mode === 'up' ? Math.ceil(slots) : mode === 'down' ? Math.floor(slots) : Math.round(slots)
-  return dayStart + n * s
+  const minute = onGrid(ts, MINUTE, Math.floor)
+  return onGrid(minute, stepMs(step), mode === 'up' ? Math.ceil : mode === 'down' ? Math.floor : Math.round)
 }

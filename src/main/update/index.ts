@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Settings, UpdateState } from '@shared/types'
@@ -5,11 +6,14 @@ import { fetchReleases } from './github'
 import { parseReleases } from './releases'
 import { downloadAsset } from './download'
 import { appBundlePath, canInstall, installAndRestart, stageUpdate } from './install'
+import { DOWNLOAD_PREFIX } from './leftovers'
 
 export interface UpdaterDeps {
   currentVersion: string
   /** Directory for the download and the unpacked bundle; removed again after a failure. */
   tempDir: string
+  /** The app's log directory, where the swap script logs the install and leaves its outcome. */
+  logDir: string
   getSettings: () => Settings
   setSettings: (patch: Partial<Settings>) => void
   onChange: (state: UpdateState) => void
@@ -41,7 +45,15 @@ function message(e: unknown): string {
 export function createUpdater(d: UpdaterDeps): Updater {
   let dir: string | null = null
   let staged: string | null = null
+  let stagedVersion: string | null = null
   let timer: NodeJS.Timeout | null = null
+  let first: NodeJS.Timeout | null = null
+  let downloading: AbortController | null = null
+  /**
+   * Set once the swap script owns the download: from then on the script removes the directory
+   * when it is done, and quitting (which is what lets the script start) must not.
+   */
+  let handedOff = false
   let s: UpdateState = {
     phase: 'idle',
     currentVersion: d.currentVersion,
@@ -53,14 +65,23 @@ export function createUpdater(d: UpdaterDeps): Updater {
     canInstall: canInstall()
   }
   const set = (patch: Partial<UpdateState>): UpdateState => {
+    const before = s
     s = { ...s, ...patch }
+    if (s.phase !== before.phase || (s.error && s.error !== before.error)) {
+      const line = `[update] ${before.phase} -> ${s.phase}${s.phase === 'available' ? ` (${s.releases[0]?.version})` : ''}`
+      if (s.error && s.phase === 'error') console.warn(line, s.error)
+      else if (s.error && s.error !== before.error) console.info(line, `(quiet failure: ${s.error})`)
+      else console.info(line)
+    }
     d.onChange(s)
     return s
   }
   const cleanup = async (): Promise<void> => {
+    if (handedOff) return
     const old = dir
     dir = null
     staged = null
+    stagedVersion = null
     if (old) await rm(old, { recursive: true, force: true }).catch(() => undefined)
   }
 
@@ -78,38 +99,73 @@ export function createUpdater(d: UpdaterDeps): Updater {
     }
   }
 
+  /*
+   * What the checks on a download prove, and what they do not:
+   * - The SHA-256 must match the digest GitHub lists for the asset. That digest arrives in the same
+   *   API response as the download URL, so it catches a corrupted or truncated download, not a
+   *   tampered release: whoever can change the release can change its digest too. A release without
+   *   a digest is refused rather than installed unchecked.
+   * - stageUpdate checks the version in the bundle and runs `codesign --verify --strict`. TTT is
+   *   signed ad hoc, not with a Developer ID, so this proves the bundle is internally consistent
+   *   (nothing was lost or altered after it was signed), not who built it.
+   * - The trust anchor is HTTPS to api.github.com and github.com plus the GitHub account that
+   *   publishes the releases. There is no signature of our own on top of that.
+   */
   const download = async (): Promise<UpdateState> => {
     const release = s.releases[0]
     if (!release?.asset) return set({ phase: 'error', error: 'This release has no download for your Mac' })
+    if (!release.asset.sha256)
+      return set({ phase: 'error', error: 'GitHub lists no checksum for this download, so it cannot be verified. Download it from the release page instead.' })
     if (!s.canInstall) return set({ phase: 'error', error: 'TTT can only update itself from a folder it can write to, such as Applications' })
     if (s.phase === 'downloading') return s
     set({ phase: 'downloading', progress: 0, error: null })
+    const ctrl = new AbortController()
+    downloading = ctrl
     try {
       await cleanup()
-      dir = await mkdtemp(join(d.tempDir, 'ttt-update-'))
+      handedOff = false
+      dir = await mkdtemp(join(d.tempDir, DOWNLOAD_PREFIX))
       const zip = join(dir, release.asset.name)
       let last = 0
-      const { sha256 } = await downloadAsset(release.asset.url, zip, release.asset.size, (p) => {
-        // The renderer only needs a moving bar, not every chunk.
-        const now = Date.now()
-        if (p === 1 || now - last > 200) (last = now), set({ progress: p })
-      })
-      if (release.asset.sha256 && release.asset.sha256 !== sha256) throw new Error('The download did not match its checksum')
+      const { sha256 } = await downloadAsset(
+        release.asset.url,
+        zip,
+        release.asset.size,
+        (p) => {
+          // The renderer only needs a moving bar, not every chunk.
+          const now = Date.now()
+          if (p === 1 || now - last > 200) ((last = now), set({ progress: p }))
+        },
+        { signal: ctrl.signal }
+      )
+      if (release.asset.sha256 !== sha256) throw new Error('The download did not match its checksum')
       staged = await stageUpdate(zip, join(dir, 'staged'), release.version)
+      stagedVersion = release.version
       return set({ phase: 'ready', progress: 1 })
     } catch (e) {
+      // Back to a state the user can retry from: no directory, nothing staged.
       await cleanup()
       return set({ phase: 'error', progress: 0, error: message(e) })
+    } finally {
+      if (downloading === ctrl) downloading = null
     }
   }
 
   const install = async (): Promise<void> => {
     const target = appBundlePath()
-    if (!staged || !dir || !target) {
+    const version = stagedVersion
+    if (!staged || !dir || !target || !version || !existsSync(staged)) {
       set({ phase: 'error', error: 'The update is no longer ready to install' })
       return
     }
-    await installAndRestart(staged, target, join(dir, 'install.sh'))
+    try {
+      await installAndRestart({ staged, target, version, scriptPath: join(dir, 'install.sh'), logDir: d.logDir })
+    } catch (e) {
+      set({ phase: 'error', error: `Could not start the install: ${message(e)}` })
+      return
+    }
+    handedOff = true
+    console.info(`[update] handing over to the install script for ${version}, quitting`)
     d.quit()
   }
 
@@ -128,13 +184,15 @@ export function createUpdater(d: UpdaterDeps): Updater {
       const tick = (): void => {
         if (d.getSettings().autoCheckUpdates) void check(false)
       }
-      const first = setTimeout(tick, FIRST_CHECK_DELAY)
+      first = setTimeout(tick, FIRST_CHECK_DELAY)
       first.unref?.()
       timer = setInterval(tick, EVERY)
       timer.unref?.()
     },
     stop: () => {
       if (timer) (clearInterval(timer), (timer = null))
+      if (first) (clearTimeout(first), (first = null))
+      downloading?.abort()
       void cleanup()
     }
   }

@@ -5,7 +5,9 @@ import type { Icon } from '@phosphor-icons/react'
 import { cx } from './cx'
 import { ProjectSelect } from './Project'
 import { Wordmark } from './Brand'
-import { isTyping, useTracker } from '../../lib/tracker'
+import { useNow, useTracker } from '../../lib/tracker'
+import { isTyping, modalOpen } from '../../lib/keys'
+import { autoTrackStatus } from '../../lib/autoTrack'
 
 export type NavId = 'today' | 'history' | 'stats' | 'settings'
 
@@ -63,20 +65,26 @@ function TabBar({ active, onNavigate }: { active: NavId; onNavigate: (id: NavId)
   )
 }
 
+/** The running session's length; its own component so only it re-renders every second. */
+function Elapsed({ startTs }: { startTs: number }) {
+  const now = useNow()
+  return (
+    <span className="tnum ml-1 text-[12.5px] font-medium" aria-label="Current session length">
+      {elapsed(now - startTs)}
+    </span>
+  )
+}
+
 /** Live session status and project, always visible so tracking can be paused or moved from any page. */
 function StatusPill() {
-  const { current, settings, projects, nextProjectId, chooseProject, now, busy, toggle } = useTracker()
-  const auto = !!settings?.autoTrack && settings.workSsids.length > 0
-  const autoTitle = !settings?.autoTrack
-    ? 'Automatic tracking is off'
-    : settings.workSsids.length
-      ? `Automatic tracking on ${settings.workSsids.join(', ')}`
-      : 'Automatic tracking is on, but no work network is set'
+  const { current, settings, projects, nextProjectId, chooseProject, busy, toggle } = useTracker()
+  const { on: auto, title: autoTitle } = autoTrackStatus(settings)
   const WifiIcon = auto ? WifiHigh : WifiSlash
   const project = (
     <ProjectSelect
       variant="inline"
-      className="max-w-[150px]"
+      // Shrinks (the name truncates) when the window is narrow.
+      className="min-w-0 max-w-[150px] shrink"
       ariaLabel={current ? 'Project for the running session' : 'Project to start on'}
       projects={projects}
       value={current ? current.projectId : nextProjectId}
@@ -84,22 +92,20 @@ function StatusPill() {
     />
   )
   return (
-    <div className="no-drag flex items-center gap-2 justify-self-end">
-      <span title={autoTitle} aria-label={autoTitle} className={cx('grid size-7 place-items-center rounded-md', auto ? 'text-accent' : 'text-faint')}>
+    <div className="no-drag flex min-w-0 items-center gap-2 justify-self-end">
+      <span title={autoTitle} aria-label={autoTitle} className={cx('grid size-7 shrink-0 place-items-center rounded-md', auto ? 'text-accent' : 'text-faint')}>
         <WifiIcon size={15} />
       </span>
-      <div className="flex h-8 items-center gap-1 rounded-full border border-line bg-raised pl-1.5 pr-1 shadow-card">
+      <div className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-line bg-raised pl-1.5 pr-1 shadow-card">
         {current && (
           <>
-            <span className="relative ml-1.5 flex size-2">
+            <span className="relative ml-1.5 flex size-2 shrink-0">
               <span className="absolute inset-0 rounded-full bg-over" style={{ animation: 'ttt-breathe 2.4s ease-in-out infinite' }} />
               <span className="relative m-auto size-1.5 rounded-full bg-over" />
             </span>
-            <span className="tnum ml-1 text-[12.5px] font-medium" aria-label="Current session length">
-              {elapsed(now - current.startTs)}
-            </span>
-            {current.source === 'wifi' && <span className="text-[11px] text-faint">Auto</span>}
-            <span aria-hidden className="mx-1 h-4 w-px bg-line-strong" />
+            <Elapsed startTs={current.startTs} />
+            {current.source === 'wifi' && <span className="text-[11px] text-faint @max-[1000px]/shell:hidden">Auto</span>}
+            <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line-strong" />
           </>
         )}
         {project}
@@ -110,7 +116,7 @@ function StatusPill() {
           title={current ? 'Pause  ⌘↩' : 'Start tracking  ⌘↩'}
           aria-label={current ? 'Pause tracking' : 'Start tracking'}
           className={cx(
-            'grid size-6 place-items-center rounded-full transition-[background-color,color,transform] duration-150 active:scale-90 disabled:opacity-45',
+            'grid size-6 shrink-0 place-items-center rounded-full transition-[background-color,color,transform] duration-150 active:scale-90 disabled:opacity-45',
             current ? 'text-muted hover:bg-sunken hover:text-fg' : 'bg-accent text-accent-fg hover:bg-accent-hover'
           )}
         >
@@ -135,13 +141,16 @@ export function AppShell({ active, onNavigate, children }: AppShellProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!e.metaKey || e.altKey || e.ctrlKey) return
+      // A dialog owns the keyboard; the page behind it must not switch or start tracking.
+      if (modalOpen()) return
       const n = Number(e.key)
       if (n >= 1 && n <= NAV_ITEMS.length) {
         e.preventDefault()
         onNavigate(NAV_ITEMS[n - 1].id)
       } else if (e.key === 'Enter' && !isTyping(e)) {
         e.preventDefault()
-        void toggle()
+        // Holding the keys would start and stop over and over.
+        if (!e.repeat) void toggle()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -154,12 +163,13 @@ export function AppShell({ active, onNavigate, children }: AppShellProps) {
   }, [active])
 
   return (
-    <div className="flex h-full w-full flex-col">
+    // The shell is a size container: the top bar sheds the tagline and narrows the project name when the window is narrow.
+    <div className="@container/shell flex h-full w-full flex-col">
       <header
-        className="drag relative grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-line pl-[84px] pr-4"
+        className="drag relative grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-line pl-[84px] pr-4 @max-[1100px]/shell:grid-cols-[minmax(0,1fr)_auto_minmax(18rem,1fr)]"
         style={{ zIndex: 'var(--z-nav)' }}
       >
-        <Wordmark tagline className="justify-self-start whitespace-nowrap" />
+        <Wordmark tagline taglineClassName="@max-[1100px]/shell:hidden" className="min-w-0 justify-self-start overflow-hidden whitespace-nowrap" />
         <TabBar active={active} onNavigate={onNavigate} />
         <StatusPill />
       </header>
@@ -171,7 +181,19 @@ export function AppShell({ active, onNavigate, children }: AppShellProps) {
 }
 
 /** Shared page frame: one max width, one padding, one title style. */
-export function Page({ title, subtitle, actions, width = 'md', children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; width?: 'md' | 'lg'; children: ReactNode }) {
+export function Page({
+  title,
+  subtitle,
+  actions,
+  width = 'md',
+  children
+}: {
+  title: ReactNode
+  subtitle?: ReactNode
+  actions?: ReactNode
+  width?: 'md' | 'lg'
+  children: ReactNode
+}) {
   return (
     <div className={cx('mx-auto flex w-full flex-col gap-6 px-8 pb-12 pt-8', width === 'lg' ? 'max-w-4xl' : 'max-w-3xl')}>
       <header className="flex flex-wrap items-end justify-between gap-3">

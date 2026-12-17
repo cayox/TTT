@@ -18,6 +18,15 @@ describe('sessions', () => {
     expect(r.sessions.current()).toBeNull()
     expect(r.sessions.stop()).toBeNull()
   })
+  it('removes a session that would end at or before its start instead of storing an empty one', () => {
+    r.sessions.start('manual', 5000)
+    expect(r.sessions.stop(5000)).toBeNull()
+    expect(r.sessions.current()).toBeNull()
+    expect(r.sessions.list(0, 10000)).toEqual([])
+    r.sessions.start('manual', 6000)
+    expect(r.sessions.stop(4000)).toBeNull()
+    expect(r.sessions.list(0, 10000)).toEqual([])
+  })
   it('list overlaps range, add/update/remove/firstStart', () => {
     expect(r.sessions.firstStart()).toBeNull()
     const a = r.sessions.add({ startTs: 100, endTs: 200, source: 'manual', note: 'a' })
@@ -42,11 +51,19 @@ describe('schedule/overrides/settings', () => {
     r.overrides.set({ date: '2026-01-02', kind: 'vacation', expectedMinutes: null })
     r.overrides.set({ date: '2026-01-05', kind: 'custom', expectedMinutes: 120 })
     r.overrides.set({ date: '2026-01-02', kind: 'sick', expectedMinutes: null })
-    expect(r.overrides.list('2026-01-01', '2026-01-04')).toEqual([
-      { date: '2026-01-02', kind: 'sick', expectedMinutes: null }
-    ])
+    expect(r.overrides.list('2026-01-01', '2026-01-04')).toEqual([{ date: '2026-01-02', kind: 'sick', expectedMinutes: null }])
     r.overrides.remove('2026-01-02')
     expect(r.overrides.list('2026-01-01', '2026-01-31')).toHaveLength(1)
+  })
+  it('refuses day markers with an impossible date, an unknown kind or minutes out of range', () => {
+    expect(() => r.overrides.set({ date: '2026-13-45', kind: 'sick', expectedMinutes: null })).toThrow(/not a date/)
+    expect(() => r.overrides.set({ date: '2026-02-30', kind: 'sick', expectedMinutes: null })).toThrow(/not a date/)
+    expect(() => r.overrides.set({ date: '2026-02-03', kind: 'party' as 'sick', expectedMinutes: null })).toThrow(/kind/)
+    expect(() => r.overrides.set({ date: '2026-02-03', kind: 'custom', expectedMinutes: -600 })).toThrow(/minutes/)
+    expect(() => r.overrides.set({ date: '2026-02-03', kind: 'custom', expectedMinutes: 1441 })).toThrow(/minutes/)
+    expect(r.overrides.list('0000-01-01', '9999-12-31')).toEqual([])
+    r.overrides.set({ date: '2028-02-29', kind: 'custom', expectedMinutes: 0 })
+    expect(r.overrides.list('2028-02-29', '2028-02-29')).toHaveLength(1)
   })
   it('settings merge', () => {
     expect(r.settings.get()).toEqual(DEFAULT_SETTINGS)
@@ -115,8 +132,18 @@ describe('monthly hours upgrade', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM settings WHERE key = 'projectMonthlyMin'").get()).toEqual({ n: 0 })
   })
   it('saves and cleans up a history', () => {
-    r.settings.set({ projectHours: { '1': [{ from: '2027-03', min: 2400 }, { from: null, min: 1800 }] } })
-    expect(r.settings.get().projectHours['1']).toEqual([{ from: null, min: 1800 }, { from: '2027-03', min: 2400 }])
+    r.settings.set({
+      projectHours: {
+        '1': [
+          { from: '2027-03', min: 2400 },
+          { from: null, min: 1800 }
+        ]
+      }
+    })
+    expect(r.settings.get().projectHours['1']).toEqual([
+      { from: null, min: 1800 },
+      { from: '2027-03', min: 2400 }
+    ])
     expect(() => r.settings.set({ projectHours: { '1': [{ from: '2027-13', min: 60 }] } })).toThrow()
   })
 })

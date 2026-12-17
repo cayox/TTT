@@ -4,7 +4,16 @@ import { KIND_NAMES, dayLabel, type MonthReport, type ReportDay } from '@shared/
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 /** Light-theme project palette (paper has no CSS variables from the app). */
-const PRINT_COLORS: Record<string, string> = { brass: '#8e6421', sage: '#4f7a42', clay: '#a4553a', slate: '#4e6680', teal: '#2f7a70', plum: '#7a5690', rose: '#a2495e', ochre: '#8a7418' }
+const PRINT_COLORS: Record<string, string> = {
+  brass: '#8e6421',
+  sage: '#4f7a42',
+  clay: '#a4553a',
+  slate: '#4e6680',
+  teal: '#2f7a70',
+  plum: '#7a5690',
+  rose: '#a2495e',
+  ochre: '#8a7418'
+}
 
 const signClass = (m: number): string => (Math.round(m) > 0 ? 'pos' : Math.round(m) < 0 ? 'neg' : '')
 
@@ -95,7 +104,7 @@ export function timesheetHtml(r: MonthReport): string {
   </section>
   ${
     projects.length > 1
-      ? `<p class="projects">By project:${projects.map((p) => `<i style="background:${PRINT_COLORS[p.color ?? ''] ?? '#aaa296'}"></i>${esc(p.name ?? 'No project')} <b class="num">${formatDuration(p.minutes)}</b>`).join('')}</p>`
+      ? `<p class="projects">Tracked by project:${projects.map((p) => `<i style="background:${PRINT_COLORS[p.color ?? ''] ?? '#aaa296'}"></i>${esc(p.name ?? 'No project')} <b class="num">${formatDuration(p.minutes)}</b>`).join('')}</p>`
       : ''
   }
 
@@ -111,7 +120,7 @@ export function timesheetHtml(r: MonthReport): string {
   </section>
 
   <footer>The monthly hours are spread over the workdays like the weekly schedule. Balance includes any starting balance and all tracked time up to the end of ${esc(r.title)}.${
-    r.roundMin > 1 ? ` Times are rounded to ${r.roundMin} minutes.` : ''
+    r.roundMin > 1 ? ` Times are rounded to ${r.roundMin} minutes; the balance counts this month's rounded times and earlier months exactly.` : ''
   }${r.breakIssues ? ` ${r.breakIssues} ${r.breakIssues === 1 ? 'day does' : 'days do'} not meet the break rules of the German Working Hours Act (ArbZG §3, §4).` : ''} Created with TTT, the Time Tracking Tool.</footer>
 </body></html>`
 }

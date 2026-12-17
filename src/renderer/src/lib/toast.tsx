@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CheckCircle, Info, WarningCircle, X, XCircle } from '@phosphor-icons/react'
 import { cx } from '../components/ui/cx'
+import { isTyping, modalOpen } from './keys'
 
 export type ToastKind = 'success' | 'error' | 'warning' | 'info'
 
@@ -42,6 +43,17 @@ interface ToastApi {
 
 const Ctx = createContext<ToastApi | null>(null)
 const MAX = 4
+/** The action ⌘Z triggers. */
+const UNDO = 'Undo'
+
+/** The newest toast still on screen that offers Undo, for ⌘Z. */
+export function newestUndo<T extends { leaving: boolean; actions: ToastAction[] }>(items: T[]): { item: T; action: ToastAction } | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const action = items[i].actions.find((a) => a.label === UNDO)
+    if (action && !items[i].leaving) return { item: items[i], action }
+  }
+  return null
+}
 
 const ICON = { success: CheckCircle, error: XCircle, warning: WarningCircle, info: Info }
 const TONE = { success: 'text-over', error: 'text-danger', warning: 'text-accent', info: 'text-muted' }
@@ -63,7 +75,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((xs) => xs.map((x) => (x.id === id ? { ...x, leaving: true } : x)))
     clearTimeout(timers.current.get(id))
     // Matches the exit animation length.
-    timers.current.set(id, setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 180))
+    timers.current.set(
+      id,
+      setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 180)
+    )
   }, [])
 
   const show = useCallback((t: ToastInput): string => {
@@ -80,6 +95,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     })
     return id
   }, [])
+
+  // ⌘Z undoes what the newest toast offers to undo, unless a text field wants ⌘Z for itself.
+  const latest = useRef(items)
+  latest.current = items
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'z' || e.repeat) return
+      if (isTyping(e) || modalOpen()) return
+      const hit = newestUndo(latest.current)
+      if (!hit) return
+      e.preventDefault()
+      void hit.action.onClick()
+      dismiss(hit.item.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dismiss])
 
   const api = useMemo<ToastApi>(
     () => ({
@@ -129,6 +161,7 @@ function ToastCard({ t, onDismiss }: { t: ToastItem; onDismiss: () => void }) {
                 <button
                   key={a.label}
                   type="button"
+                  title={a.label === UNDO ? 'Undo  ⌘Z' : undefined}
                   onClick={() => {
                     void a.onClick()
                     onDismiss()
@@ -151,12 +184,15 @@ function ToastCard({ t, onDismiss }: { t: ToastItem; onDismiss: () => void }) {
         </button>
       </div>
       {t.duration !== null && (
-        // The bar's animation is the timer: it pauses on hover and dismisses when it ends.
+        // The bar's animation is the timer: it pauses on hover or keyboard focus and dismisses when it ends.
         <span
           key={t.version}
           aria-hidden
           onAnimationEnd={onDismiss}
-          className={cx('toast-timer absolute bottom-0 left-0 h-0.5 w-full origin-left opacity-60 group-hover:[animation-play-state:paused]', BAR[t.kind])}
+          className={cx(
+            'toast-timer absolute bottom-0 left-0 h-0.5 w-full origin-left opacity-60 group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused]',
+            BAR[t.kind]
+          )}
           style={{ animation: `ttt-toast-timer ${t.duration}ms linear both`, ['--toast-duration' as string]: `${t.duration}ms` }}
         />
       )}

@@ -53,7 +53,8 @@
   --line-strong: rgb(52 46 38 / 0.2);
   --fg: #25221d;
   --muted: #615a4f;
-  --faint: #8a8376;
+  /* Quietest text; still 4.5:1 on the window background (WCAG AA). */
+  --faint: #6b665b;
   --accent: #8e6421;
   --accent-hover: #7b561a;
   --accent-fg: #fffaf1;
@@ -97,7 +98,7 @@
   --line-strong: rgb(228 220 204 / 0.16);
   --fg: #ebe7df;
   --muted: #aaa396;
-  --faint: #7c766b;
+  --faint: #918c83;
   --accent: #cfa25e;
   --accent-hover: #dcb271;
   --accent-fg: #1c1813;
@@ -133,7 +134,7 @@
     --line-strong: rgb(228 220 204 / 0.16);
     --fg: #ebe7df;
     --muted: #aaa396;
-    --faint: #7c766b;
+    --faint: #918c83;
     --accent: #cfa25e;
     --accent-hover: #dcb271;
     --accent-fg: #1c1813;
@@ -311,6 +312,10 @@ kbd {
   * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* An endless animation at 0.01 ms would flicker (the breathing ring and dot): play it once and
+       hold the last frame, so the glow rests at its quiet end instead of jumping to full strength. */
+    animation-iteration-count: 1 !important;
+    animation-fill-mode: forwards !important;
   }
   /* The toast timer bar is the dismiss clock, not decoration: keep its real length. */
   .toast-timer {

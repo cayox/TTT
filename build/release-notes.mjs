@@ -12,7 +12,14 @@ if (!version) {
 }
 
 const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'CHANGELOG.md')
-const lines = readFileSync(file, 'utf8').split('\n')
+let text
+try {
+  text = readFileSync(file, 'utf8')
+} catch (e) {
+  console.error(`Cannot read ${file}: ${e.message}`)
+  process.exit(1)
+}
+const lines = text.split(/\r?\n/)
 const isHeading = (l) => /^##\s/.test(l)
 const headingVersion = (l) => /^##\s+(?:\[([^\]]+)\]|(\S+))/.exec(l)?.slice(1).find(Boolean)?.replace(/^v/, '')
 

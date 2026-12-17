@@ -10,7 +10,7 @@ import {
   type SessionSource,
   type Settings
 } from '@shared/types'
-import { SLACK_MS, SessionError, sessionProblem } from '@shared/validate'
+import { SLACK_MS, SessionError, overrideProblem, sessionProblem } from '@shared/validate'
 import { cleanPatch, readSettings } from '@shared/settings'
 import { migrateMonthlyHours } from '@shared/hours'
 
@@ -57,9 +57,7 @@ export function createRepos(db: DB) {
   /** Throws a SessionError when the times would overlap another session, run backwards or lie in the future. */
   const assertValid = (s: { startTs: number; endTs: number | null }, exceptId?: number): void => {
     const now = Date.now()
-    const others = Number.isFinite(s.startTs)
-      ? sessions.list(s.startTs - 1, (s.endTs ?? now) + 1).filter((o) => o.id !== exceptId)
-      : []
+    const others = Number.isFinite(s.startTs) ? sessions.list(s.startTs - 1, (s.endTs ?? now) + 1).filter((o) => o.id !== exceptId) : []
     // A running session elsewhere matters even when it lies outside this window.
     const open = sessions.current()
     if (open && open.id !== exceptId && !others.some((o) => o.id === open.id)) others.push(open)
@@ -72,9 +70,7 @@ export function createRepos(db: DB) {
 
   const sessions = {
     current(): Session | null {
-      const r = db
-        .prepare('SELECT * FROM sessions WHERE end_ts IS NULL ORDER BY start_ts DESC LIMIT 1')
-        .get() as SessionRow | undefined
+      const r = db.prepare('SELECT * FROM sessions WHERE end_ts IS NULL ORDER BY start_ts DESC LIMIT 1').get() as SessionRow | undefined
       return r ? toSession(r) : null
     },
     /** Returns the existing open session if one is already running. projectId undefined = default project. */
@@ -82,22 +78,27 @@ export function createRepos(db: DB) {
       const cur = sessions.current()
       if (cur) return cur
       const pid = projectId === undefined ? projects.defaultId() : projectId
-      const info = db
-        .prepare("INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, NULL, ?, '', ?)")
-        .run(ts, source, pid)
+      const info = db.prepare("INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, NULL, ?, '', ?)").run(ts, source, pid)
       return getSession(Number(info.lastInsertRowid))!
     },
+    /**
+     * Ends the running session at ts. A session would be empty when ts is not after its start (a
+     * rounded stop on the same slot as the start, or a forgotten one without a heartbeat): it is
+     * removed instead, since every stored session must end after it starts, and null is returned.
+     */
     stop(ts: number = Date.now()): Session | null {
       const cur = sessions.current()
       if (!cur) return null
-      db.prepare('UPDATE sessions SET end_ts = ? WHERE id = ?').run(Math.max(ts, cur.startTs), cur.id)
+      if (!(ts > cur.startTs)) {
+        sessions.remove(cur.id)
+        return null
+      }
+      db.prepare('UPDATE sessions SET end_ts = ? WHERE id = ?').run(ts, cur.id)
       return getSession(cur.id)
     },
     list(fromTs: number, toTs: number): Session[] {
       const rows = db
-        .prepare(
-          'SELECT * FROM sessions WHERE start_ts < ? AND (end_ts IS NULL OR end_ts > ?) ORDER BY start_ts, id'
-        )
+        .prepare('SELECT * FROM sessions WHERE start_ts < ? AND (end_ts IS NULL OR end_ts > ?) ORDER BY start_ts, id')
         .all(toTs, fromTs) as SessionRow[]
       return rows.map(toSession)
     },
@@ -158,21 +159,22 @@ export function createRepos(db: DB) {
 
   const overrides = {
     list(fromDate: string, toDate: string): DayOverride[] {
-      const rows = db
-        .prepare('SELECT * FROM day_overrides WHERE date >= ? AND date <= ? ORDER BY date')
-        .all(fromDate, toDate) as { date: string; kind: string; expected_minutes: number | null }[]
+      const rows = db.prepare('SELECT * FROM day_overrides WHERE date >= ? AND date <= ? ORDER BY date').all(fromDate, toDate) as {
+        date: string
+        kind: string
+        expected_minutes: number | null
+      }[]
       return rows.map((r) => ({
         date: r.date,
         kind: r.kind as DayOverride['kind'],
         expectedMinutes: r.expected_minutes
       }))
     },
+    /** Throws when the date is not a real date, the kind is unknown or the minutes are out of range. */
     set(o: DayOverride): void {
-      db.prepare('INSERT OR REPLACE INTO day_overrides (date, kind, expected_minutes) VALUES (?, ?, ?)').run(
-        o.date,
-        o.kind,
-        o.expectedMinutes
-      )
+      const problem = overrideProblem(o)
+      if (problem) throw new Error(problem)
+      db.prepare('INSERT OR REPLACE INTO day_overrides (date, kind, expected_minutes) VALUES (?, ?, ?)').run(o.date, o.kind, o.expectedMinutes)
     },
     remove(date: string): void {
       db.prepare('DELETE FROM day_overrides WHERE date = ?').run(date)
@@ -210,7 +212,10 @@ export function createRepos(db: DB) {
      * a history. Turns the old keys into project hours and removes them. Runs at startup and after an import.
      */
     upgradeMonthlyHours(): void {
-      const rows = db.prepare(`SELECT key, value FROM settings WHERE key IN (${LEGACY_HOURS.map(() => '?').join(', ')})`).all(...LEGACY_HOURS) as { key: string; value: string }[]
+      const rows = db.prepare(`SELECT key, value FROM settings WHERE key IN (${LEGACY_HOURS.map(() => '?').join(', ')})`).all(...LEGACY_HOURS) as {
+        key: string
+        value: string
+      }[]
       if (!rows.length) return
       const stored: Record<string, unknown> = {}
       const has = db.prepare("SELECT 1 FROM settings WHERE key = 'projectHours'").get()
@@ -222,7 +227,11 @@ export function createRepos(db: DB) {
           /* broken value: treated as off */
         }
       }
-      const next = migrateMonthlyHours(stored, projects.defaultId(), projects.list(false).map((p) => p.id))
+      const next = migrateMonthlyHours(
+        stored,
+        projects.defaultId(),
+        projects.list(false).map((p) => p.id)
+      )
       db.transaction(() => {
         if (next) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('projectHours', ?)").run(JSON.stringify(next))
         db.prepare(`DELETE FROM settings WHERE key IN (${LEGACY_HOURS.map(() => '?').join(', ')})`).run(...LEGACY_HOURS)
@@ -232,9 +241,7 @@ export function createRepos(db: DB) {
 
   const projects = {
     list(includeArchived = true): Project[] {
-      const rows = db
-        .prepare(`SELECT * FROM projects ${includeArchived ? '' : 'WHERE archived = 0'} ORDER BY archived, id`)
-        .all() as ProjectRow[]
+      const rows = db.prepare(`SELECT * FROM projects ${includeArchived ? '' : 'WHERE archived = 0'} ORDER BY archived, id`).all() as ProjectRow[]
       return rows.map(toProject)
     },
     get(id: number): Project | null {
@@ -258,7 +265,10 @@ export function createRepos(db: DB) {
     },
     /** Session count per project id, to decide between archive and delete. */
     usage(): Record<number, number> {
-      const rows = db.prepare('SELECT project_id AS p, COUNT(*) AS n FROM sessions WHERE project_id IS NOT NULL GROUP BY project_id').all() as { p: number; n: number }[]
+      const rows = db.prepare('SELECT project_id AS p, COUNT(*) AS n FROM sessions WHERE project_id IS NOT NULL GROUP BY project_id').all() as {
+        p: number
+        n: number
+      }[]
       return Object.fromEntries(rows.map((r) => [r.p, r.n]))
     },
     /** Configured default if it is still active, else the first active project, else null. */

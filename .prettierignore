@@ -1,0 +1,6 @@
+out/
+release/
+dist/
+coverage/
+package-lock.json
+build/TTT Location.app/

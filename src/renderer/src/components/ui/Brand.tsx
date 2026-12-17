@@ -11,7 +11,17 @@ export function BrandMark({ size = 18, className }: { size?: number; className?:
 }
 
 /** "TTT" set in the display face with wide caps spacing, next to the mark; optionally with the full name in a quieter tone. */
-export function Wordmark({ size = 'sm', tagline, className }: { size?: 'sm' | 'lg'; tagline?: boolean; className?: string }) {
+export function Wordmark({
+  size = 'sm',
+  tagline,
+  taglineClassName,
+  className
+}: {
+  size?: 'sm' | 'lg'
+  tagline?: boolean
+  taglineClassName?: string
+  className?: string
+}) {
   const lg = size === 'lg'
   return (
     <span className={cx('inline-flex items-center', lg ? 'gap-3' : 'gap-2', className)}>
@@ -21,7 +31,7 @@ export function Wordmark({ size = 'sm', tagline, className }: { size?: 'sm' | 'l
         style={{ fontVariationSettings: "'opsz' 96" }}
       >
         TTT
-        {tagline && <span className="ml-[0.3em] font-medium tracking-normal text-muted">- Time Tracking Tool</span>}
+        {tagline && <span className={cx('ml-[0.3em] font-medium tracking-normal text-muted', taglineClassName)}>- Time Tracking Tool</span>}
       </span>
     </span>
   )

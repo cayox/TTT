@@ -7,6 +7,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0-beta.1] - 2026-12-17
+
+### Added
+
+- Projects that have sessions or monthly hours can only be archived, so deleting one can no longer change past months. Deleting an unused project asks first.
+- **Clock out at…** accepts a time after midnight for night shifts.
+- <kbd>⌘</kbd><kbd>Z</kbd> undoes the newest notification's action. Segmented controls, colour pickers, the Export menu and the History calendar work from the keyboard.
+- A record of each update in `update.log`, more useful log lines, and crash dumps kept on your Mac.
+
+### Changed
+
+- TTT now needs macOS 13 or later.
+- After a crash, a power loss or quitting with the timer running, the session ends at the last moment TTT was running, and TTT tells you. Before, the time until you opened it again counted as work.
+- Time covered by two overlapping sessions counts once per project, for the session that started first, in Today, Stats and timesheets.
+- Imports check every session and day the way TTT checks its own, and refuse the whole file with the first problems named. A session that was running at export ends at the export time. Settings the file got wrong are listed after the import.
+- A release without a checksum is refused, and a download that stalls or arrives incomplete fails with a message and can be retried.
+- Dates are always shown in English, day before month.
+- Less background work: the network is only read when automatic tracking needs it, and the menu bar updates once a minute.
+- TTT no longer falls back to the browser engine's location lookup when macOS shows no Location prompt; location is only ever read by the helper app on your Mac.
+
+### Fixed
+
+- **Round tracked times** now also applies when TTT ends or resumes a session itself: after time away from the Mac, for a forgotten session, and after a crash. Before, those times were kept to the second.
+- Installing an update could delete the new version before it was copied into place. The copy is now checked, the old version comes back if anything fails, and TTT always restarts.
+- A database from a newer TTT is no longer opened and changed by an older one, and TTT no longer upgrades its database when it cannot save a safety copy first.
+- If TTT cannot start, it says why and where the log and your data are, instead of showing nothing. A database that cannot be read offers the newest working backup.
+- Restoring a backup checks it first, keeps the replaced database next to it, and can no longer leave a half-copied file. Backups made before upgrades, imports and restores are no longer deleted to make room for manual ones.
+- Settings no longer saves over your data when it fails to load, and a change that cannot be saved is taken back.
+- Months before any project has monthly hours use the weekly schedule as the target again, instead of 0.
+- Restoring an archived project in a later month brings its monthly hours back.
+- Timesheet totals add up to the day rows, and with rounded export times the balance uses the same rounded times.
+- Rounding tracked times works in the hour repeated when daylight saving time ends. Stopping in the minute you started no longer leaves an empty session.
+- After clocking out at work, restarting TTT at the office no longer starts tracking again.
+- A planned clock-out that falls while the Mac sleeps happens at its planned time, and **Remove it, keep tracking** no longer cancels it.
+- Replaying the welcome tour no longer turns off automatic tracking for work places, and continuing it after an error no longer creates duplicate projects.
+- Dialogs keep keyboard focus while a session runs. Number fields accept typing like "7.5".
+- History and Stats update when tracking starts or stops from the menu bar, a shortcut or automatically. Stats shows an error with **Try again** instead of loading forever.
+- Today no longer says "No work expected today" just after midnight.
+- A `ttt://open` link that launches TTT opens one window, on the page it names.
+- A crashed window reloads by itself, and a problem in one page no longer takes down the whole window.
+- CSV exports can no longer run formulas in a spreadsheet; calendar exports have folded lines and unique event IDs.
+- The top bar fits narrow windows, quiet text has better contrast, and animations hold still with Reduce Motion on.
+
 ## [0.5.0-beta.1] - 2026-12-08
 
 ### Changed

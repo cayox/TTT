@@ -3,9 +3,15 @@ import { join } from 'node:path'
 import type { DB } from './index'
 import type { BackupEntry } from '@shared/types'
 
-/** Daily backups kept; older ones are deleted. Pre-migration and manual backups are kept separately. */
+/**
+ * Backups kept per kind; older ones of the same kind are deleted. Each kind has its own count, so
+ * ten manual backups never push out the copy made before a database upgrade.
+ */
 export const KEEP_DAILY = 14
 export const KEEP_OTHER = 10
+
+/** Label of the copy made before a restore; it is listed as manual but pruned on its own. */
+export const BEFORE_RESTORE = 'before-restore'
 
 export interface BackupFile extends BackupEntry {
   path: string
@@ -56,10 +62,17 @@ export function listBackups(dir: string): BackupFile[] {
   return out.sort((a, b) => b.at - a.at)
 }
 
-/** Deletes the oldest backups beyond the limits. */
+/** A label as it appears in a file name. */
+const safeLabel = (label: string): string => label.replace(/[^a-z0-9]+/gi, '_')
+
+/** Which pruning pool a backup belongs to: its kind, with the copies before a restore apart from manual ones. */
+const poolOf = (b: BackupFile): string => (b.name.endsWith(`-${safeLabel(BEFORE_RESTORE)}.db`) ? 'restore' : b.kind)
+
+/** Deletes the oldest backups beyond the limit of each kind. */
 export function prune(dir: string): void {
-  const all = listBackups(dir)
-  const drop = [...all.filter((b) => b.kind === 'daily').slice(KEEP_DAILY), ...all.filter((b) => b.kind !== 'daily').slice(KEEP_OTHER)]
+  const pools = new Map<string, BackupFile[]>()
+  for (const b of listBackups(dir)) pools.set(poolOf(b), [...(pools.get(poolOf(b)) ?? []), b])
+  const drop = [...pools.entries()].flatMap(([pool, list]) => list.slice(pool === 'daily' ? KEEP_DAILY : KEEP_OTHER))
   for (const b of drop) {
     try {
       unlinkSync(b.path)
@@ -72,7 +85,7 @@ export function prune(dir: string): void {
 /** Writes a backup of the given kind and prunes old ones. Returns its path. */
 export function backup(db: DB, dir: string, kind: BackupFile['kind'], now = Date.now(), label = ''): string {
   mkdirSync(dir, { recursive: true })
-  const name = kind === 'daily' ? `daily-${stamp(now)}.db` : `${kind}-${stamp(now)}-${time(now)}${label ? `-${label.replace(/[^a-z0-9]+/gi, '_')}` : ''}.db`
+  const name = kind === 'daily' ? `daily-${stamp(now)}.db` : `${kind}-${stamp(now)}-${time(now)}${label ? `-${safeLabel(label)}` : ''}.db`
   const file = join(dir, name)
   try {
     unlinkSync(file) // VACUUM INTO refuses to overwrite.

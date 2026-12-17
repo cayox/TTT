@@ -224,3 +224,16 @@ export interface BackupInfo {
   dir: string
   backups: BackupEntry[]
 }
+
+/** What a JSON import brought in. */
+export interface ImportResult {
+  sessions: number
+  projects: number
+  /**
+   * Settings in the file that were not valid (or not known to this version) and kept their
+   * defaults; one project's broken monthly hours show as `projectHours.<id>`. Missing when none.
+   */
+  rejectedSettings?: string[]
+  /** What the import changed on the way, e.g. a running session ended at the export time. */
+  notes?: string[]
+}

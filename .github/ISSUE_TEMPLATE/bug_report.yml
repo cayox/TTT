@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in TTT does not work or shows a wrong number.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what TTT did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: TTT version
+      description: Shown in Settings → General → Version.
+      placeholder: 0.5.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 15.5, Apple Silicon
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Settings → Data & export → Troubleshooting → Copy diagnostics, then paste here. It lists versions, counts and recent errors, never your sessions, notes or network names.
+      render: text

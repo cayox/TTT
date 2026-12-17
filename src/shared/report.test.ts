@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { buildMonthReport, whatsappText } from './report'
+import { reportCsv, reportIcs, sessionsCsv } from './data'
+import { formatDelta, formatDuration } from './format'
+import { workedMinutesByDay } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
 import { makeTargets } from './time'
 
 const t = (d: number, h: number, mi = 0): number => new Date(2026, 8, d, h, mi).getTime() // September 2026
-const s = (id: number, a: number, b: number | null, projectId: number | null = 1, note = ''): Session => ({ id, startTs: a, endTs: b, source: 'manual', note, projectId })
+const s = (id: number, a: number, b: number | null, projectId: number | null = 1, note = ''): Session => ({
+  id,
+  startTs: a,
+  endTs: b,
+  source: 'manual',
+  note,
+  projectId
+})
 const projects = [
   { id: 1, name: 'General', color: 'brass' as const, archived: false },
   { id: 2, name: 'Client B', color: 'sage' as const, archived: false }
@@ -74,5 +84,90 @@ describe('whatsappText', () => {
     const text = whatsappText({ ...build([]), days: build([]).days.map((d) => ({ ...d, kind: null })) })
     expect(text).toContain('_Nothing tracked this month._')
     expect(text).not.toContain('By project')
+  })
+})
+
+describe('report totals', () => {
+  // Every weekday of September 2026 (22) with 7:59:30 worked: each row shows 8:00 (rounded per day, like the app).
+  const days = [1, 2, 3, 4, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 28, 29, 30]
+  const sessions = days.map((d, i) => s(i + 1, t(d, 9), t(d, 9) + (7 * 60 + 59.5) * 60000))
+  const r = buildMonthReport({
+    year: 2026,
+    month: 8,
+    sessions,
+    targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+    overrides: [],
+    settings: { ...DEFAULT_SETTINGS, exportName: '' },
+    projects,
+    balanceAtEnd: 0,
+    now: t(30, 23)
+  })
+  it('adds up what the rows show', () => {
+    const shown = r.days.filter((d) => !d.future && (d.expectedMin > 0 || d.countedMin > 0)).map((d) => formatDuration(d.countedMin))
+    expect(new Set(shown)).toEqual(new Set(['8:00']))
+    expect(formatDuration(r.countedMin)).toBe(`${days.length * 8}:00`)
+    expect(r.countedMin).toBe(r.days.reduce((a, d) => a + d.countedMin, 0))
+    expect(formatDelta(r.deltaMin)).toBe('0:00')
+  })
+  it('counts each day like the app does', () => {
+    const app = workedMinutesByDay(sessions, t(30, 23))
+    for (const d of r.days) expect(d.countedMin).toBe(app[d.date] ?? 0)
+  })
+})
+
+describe('report by project', () => {
+  it('counts time two sessions share once, for the session that started first', () => {
+    const r = build([s(1, t(1, 8), t(1, 12), 1), s(2, t(1, 11), t(1, 13), 2)])
+    expect(r.days[0].trackedMin).toBe(300)
+    expect(r.byProject).toEqual([
+      { name: 'General', color: 'brass', minutes: 240 },
+      { name: 'Client B', color: 'sage', minutes: 60 }
+    ])
+  })
+})
+
+describe('report exports', () => {
+  it('neutralises CSV cells that a spreadsheet would run as a formula', () => {
+    const evil = [
+      s(1, t(1, 8), t(1, 9), 1, '=HYPERLINK("http://x","y")'),
+      s(2, t(1, 10), t(1, 11), 1, '+1'),
+      s(3, t(1, 12), t(1, 13), 1, '-2'),
+      s(4, t(1, 14), t(1, 15), 1, '@SUM(A1)')
+    ]
+    const rows = reportCsv(build(evil)).split('\r\n')
+    expect(rows[1]).toContain(`"'=HYPERLINK(""http://x"",""y"")"`)
+    expect(rows[2].endsWith(",'+1")).toBe(true)
+    expect(rows[3].endsWith(",'-2")).toBe(true)
+    expect(rows[4].endsWith(",'@SUM(A1)")).toBe(true)
+    expect(sessionsCsv(evil, projects, t(1, 16)).split('\r\n')[1]).toContain(`"'=HYPERLINK(`)
+    // Numbers stay numbers.
+    expect(rows[1]).toContain(',60,')
+  })
+  it('folds calendar lines at 75 octets without splitting a character', () => {
+    const note = 'Überstunden für das Projekt mit sehr langem Namen und noch mehr Text, damit die Zeile lang wird — äöü'.repeat(2)
+    const ics = reportIcs(build([s(1, t(1, 8), t(1, 9), 1, note)]))
+    const lines = ics.split('\r\n')
+    for (const l of lines) expect(new TextEncoder().encode(l).length).toBeLessThanOrEqual(75)
+    const unfolded = ics.replace(/\r\n /g, '')
+    expect(unfolded).toContain(`DESCRIPTION:${note.replace(/,/g, '\\,')}`)
+  })
+  it('gives sessions that round to the same times their own calendar ids', () => {
+    // Two short sessions that both round to 08:00–08:15.
+    const r = buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions: [s(1, t(1, 8) + 60000, t(1, 8) + 14 * 60000), s(2, t(1, 8) + 2 * 60000, t(1, 8) + 13 * 60000)],
+      targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: [],
+      settings: { ...DEFAULT_SETTINGS, exportRoundMin: 15 },
+      projects,
+      balanceAtEnd: 0,
+      now: t(30, 23)
+    })
+    const uids = reportIcs(r)
+      .split('\r\n')
+      .filter((l) => l.startsWith('UID:'))
+    expect(uids).toHaveLength(2)
+    expect(new Set(uids).size).toBe(2)
   })
 })

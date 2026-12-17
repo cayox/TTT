@@ -76,7 +76,5 @@ export function changelogSince(entries: ChangelogEntry[], current: string, isNew
 
 /** The entry's body as markdown again, for a release description. */
 export function entryToMarkdown(entry: ChangelogEntry): string {
-  return entry.groups
-    .map((g) => (g.heading ? `### ${g.heading}\n` : '') + g.items.map((i) => `- ${i}`).join('\n'))
-    .join('\n\n')
+  return entry.groups.map((g) => (g.heading ? `### ${g.heading}\n` : '') + g.items.map((i) => `- ${i}`).join('\n')).join('\n\n')
 }

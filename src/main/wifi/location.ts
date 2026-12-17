@@ -1,10 +1,9 @@
-import { shell, type BrowserWindow } from 'electron'
+import { shell } from 'electron'
 import type { LocationFix, LocationStatus } from '@shared/types'
 import { execFile } from 'node:child_process'
 import { getCurrentSsid, helperBundle, helperPath, runHelper } from './ssid'
 
-const LSREGISTER =
-  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 
 const KNOWN: LocationStatus[] = ['granted', 'denied', 'restricted', 'notDetermined']
 
@@ -27,7 +26,7 @@ export async function registerHelper(): Promise<void> {
   const bundle = helperBundle()
   if (!bundle) return
   await run(LSREGISTER, ['-f', bundle])
-  await run('open', ['-g', '-j', '-n', bundle, '--args', '--status'])
+  await run('/usr/bin/open', ['-g', '-j', '-n', bundle, '--args', '--status'])
 }
 
 /** Current Location authorization for TTT. Never prompts. */
@@ -39,26 +38,11 @@ export async function locationStatus(): Promise<LocationStatus> {
 }
 
 /**
- * Chromium's geolocation as a last resort. Electron does not implement Chrome's step that asks macOS
- * for system Location permission, so this usually just waits out its timeout; kept short.
- */
-async function promptViaChromium(win: BrowserWindow | null): Promise<void> {
-  if (!win || win.isDestroyed()) return
-  await win.webContents
-    .executeJavaScript(
-      `new Promise((res) => navigator.geolocation
-        ? navigator.geolocation.getCurrentPosition(() => res(), () => res(), { timeout: 15000, maximumAge: 0 })
-        : res())`
-    )
-    .catch(() => undefined)
-}
-
-/**
  * Prompts for Location access if the user has not decided yet, and reports where things stand
  * afterwards. Already granted, denied or restricted: returns right away without a prompt.
  * Still 'notDetermined' afterwards means macOS showed no prompt; the UI then points to System Settings.
  */
-export async function requestLocation(win: BrowserWindow | null): Promise<LocationStatus> {
+export async function requestLocation(): Promise<LocationStatus> {
   const before = await locationStatus()
   if (before !== 'notDetermined' && before !== 'unknown') return before
   // The helper is its own (Dock-less) app named TTT; the prompt and the grant belong to it, and it is
@@ -69,7 +53,7 @@ export async function requestLocation(win: BrowserWindow | null): Promise<Locati
     if (out && out !== 'notDetermined' && KNOWN.includes(out as LocationStatus)) return out as LocationStatus
     console.warn('location: helper --request ended without an answer', out)
   }
-  await promptViaChromium(win)
+  // No fallback to Chromium's geolocation: it can ask a network service, and location must not leave the Mac.
   const after = await locationStatus()
   if (after === 'notDetermined' || after === 'unknown') console.warn('location: no prompt reached the user', after)
   return after

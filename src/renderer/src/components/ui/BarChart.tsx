@@ -31,7 +31,15 @@ function niceMax(v: number): number {
 }
 
 /** Pure SVG, scales to container width. Arrow keys inspect bars; a table backs screen readers. */
-export function BarChart({ data, mode = 'value', height = 200, title, format = (v) => String(Math.round(v * 100) / 100), labelEvery, highlight }: BarChartProps) {
+export function BarChart({
+  data,
+  mode = 'value',
+  height = 200,
+  title,
+  format = (v) => String(Math.round(v * 100) / 100),
+  labelEvery,
+  highlight
+}: BarChartProps) {
   const [hover, setHover] = useState<number | null>(null)
   const id = useId()
   const signed = mode === 'delta'
@@ -92,12 +100,37 @@ export function BarChart({ data, mode = 'value', height = 200, title, format = (
           return (
             <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
               <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={ih} fill="transparent" />
-              <rect x={x} y={Math.min(y0, y1)} width={bw} height={hh} rx={Math.min(3, bw / 2)} fill={color(d.value)} opacity={dim(i)} style={{ transition: 'opacity 150ms' }} />
+              <rect
+                x={x}
+                y={Math.min(y0, y1)}
+                width={bw}
+                height={hh}
+                rx={Math.min(3, bw / 2)}
+                fill={color(d.value)}
+                opacity={dim(i)}
+                style={{ transition: 'opacity 150ms' }}
+              />
               {showTarget && (
-                <line x1={x - 3} x2={x + bw + 3} y1={y(d.target!)} y2={y(d.target!)} stroke="var(--fg)" strokeOpacity={0.55} strokeWidth={1.5} strokeLinecap="round" />
+                <line
+                  x1={x - 3}
+                  x2={x + bw + 3}
+                  y1={y(d.target!)}
+                  y2={y(d.target!)}
+                  stroke="var(--fg)"
+                  strokeOpacity={0.55}
+                  strokeWidth={1.5}
+                  strokeLinecap="round"
+                />
               )}
               {i % step === 0 && (
-                <text x={x + bw / 2} y={height - 6} textAnchor="middle" fontSize={10} fill={highlight === i ? 'var(--fg)' : 'var(--faint)'} fontWeight={highlight === i ? 600 : 400}>
+                <text
+                  x={x + bw / 2}
+                  y={height - 6}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fill={highlight === i ? 'var(--fg)' : 'var(--faint)'}
+                  fontWeight={highlight === i ? 600 : 400}
+                >
                   {d.label}
                 </text>
               )}

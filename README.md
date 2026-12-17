@@ -9,13 +9,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cayox/TTT/releases/latest"><b>Download for macOS</b></a>
+  <a href="https://github.com/cayox/TTT/releases"><b>Download for macOS</b></a>
+  <br>
+  <sub>macOS 13 Ventura or later</sub>
 </p>
 
 ![Today: live timer, remaining time, overtime balance and monthly hours](docs/screenshots/today.jpg)
 
 > [!NOTE]
 > TTT is in **beta**. It is used daily, but expect rough edges, and keep an eye on your data after updates. Please [open an issue](https://github.com/cayox/TTT/issues) for anything that looks wrong.
+
+## Status
+
+TTT is a personal tool. It was built for one person's working-time setup (a German employment contract with monthly hours and flextime) and is shared as is. It does what its owner needs; it may not fit yours, and there is no roadmap. Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What it does
 
@@ -42,7 +48,7 @@
 
 ## Install
 
-1. Download the `.dmg` for your Mac from the [latest release](https://github.com/cayox/TTT/releases/latest): `arm64` for Apple Silicon, `x64` for Intel.
+1. Download the `.dmg` for your Mac from the newest entry on the [releases page](https://github.com/cayox/TTT/releases): `arm64` for Apple Silicon, `x64` for Intel. Every release so far is a pre-release, so GitHub's "latest release" link finds nothing yet. TTT needs macOS 13 Ventura or later. Intel builds are produced by every release but are not tested on an Intel Mac.
 2. Open it and drag **TTT** to Applications.
 3. TTT is not notarized by Apple, so the first launch is blocked. Right-click TTT in Applications and choose **Open**, or run:
 
@@ -58,7 +64,16 @@ TTT looks at its own [GitHub releases](https://github.com/cayox/TTT/releases) a 
 
 Choosing **Update** downloads the zip for your Mac, checks it against the checksum GitHub publishes, confirms the build really is the version it claims and that its signature is intact, and only then replaces the app and restarts it. If that last step fails, the old version is put straight back. TTT needs to be somewhere it can write, such as Applications — from a read-only volume it will point you to the release page instead.
 
+What those checks prove is limited. They catch a broken or mixed-up download. They do not prove who built the app: TTT is signed ad hoc, without an Apple Developer ID, and the checksum comes from the same GitHub reply as the download. Trust rests on HTTPS and on the GitHub account that publishes the releases. [SECURITY.md](SECURITY.md) has the details.
+
 Every change is written down in [CHANGELOG.md](CHANGELOG.md), which is also what the release notes are made of.
+
+## Privacy
+
+- Your data stays on your Mac, in a SQLite database in TTT's Application Support folder, together with its backups and a log file. There is no account, no server and no analytics.
+- TTT talks to the network for updates only: it asks `api.github.com` for this repository's releases, and when you choose **Update** it downloads the zip from GitHub. Turn the background check off in **Settings → General → Updates**; then nothing goes out unless you press **Check now**.
+- Location access is used to read the name of your Wi-Fi network and, if you add work places, to tell whether you are at one. The Wi-Fi name, your location and your router's address are used on your Mac only; TTT does not send them anywhere.
+- **Copy diagnostics** (Settings → Data & export) puts versions, counts and recent errors on the clipboard for a bug report. It leaves out your sessions, notes and network names, and nothing is sent unless you paste it somewhere.
 
 ## Keyboard shortcuts
 
@@ -75,12 +90,12 @@ A global shortcut to start or pause from any app can be switched on in **Setting
 
 TTT answers `ttt://` links, so Shortcuts, Focus modes, Raycast or Alfred can control it:
 
-| Link                       | Action                                      |
-| -------------------------- | ------------------------------------------- |
-| `ttt://start`              | Start on your usual project                 |
-| `ttt://start?project=Acme` | Start on a project (or switch to it)        |
-| `ttt://pause`              | Pause                                       |
-| `ttt://toggle`             | Start or pause                              |
+| Link                       | Action                                       |
+| -------------------------- | -------------------------------------------- |
+| `ttt://start`              | Start on your usual project                  |
+| `ttt://start?project=Acme` | Start on a project (or switch to it)         |
+| `ttt://pause`              | Pause                                        |
+| `ttt://toggle`             | Start or pause                               |
 | `ttt://open?page=history`  | Open a page: today, history, stats, settings |
 
 ## Development
@@ -95,13 +110,17 @@ npm install
 npm run dev
 ```
 
-| Script              |                                                       |
-| ------------------- | ----------------------------------------------------- |
-| `npm run dev`       | Run the app with hot reload                           |
-| `npm test`          | Unit tests (Vitest)                                   |
-| `npm run typecheck` | TypeScript                                            |
-| `npm run build`     | Production bundle in `out/`                           |
-| `npm run dist`      | Package DMG and zip for arm64 and x64 into `release/` |
+| Script              |                                                               |
+| ------------------- | ------------------------------------------------------------- |
+| `npm run dev`       | Run the app with hot reload                                   |
+| `npm test`          | Unit tests (Vitest)                                           |
+| `npm run coverage`  | Unit tests with a coverage report in `coverage/`              |
+| `npm run typecheck` | TypeScript                                                    |
+| `npm run lint`      | ESLint                                                        |
+| `npm run format`    | Format everything with Prettier (`format:check` only reports) |
+| `npm run build`     | Production bundle in `out/`                                   |
+| `npm run helper`    | Build the Wi-Fi name and location helper app                  |
+| `npm run dist`      | Package DMG and zip for arm64 and x64 into `release/`         |
 
 ```
 src/
@@ -110,28 +129,31 @@ src/
   renderer/   React app: pages, components, design tokens
   shared/     Types and pure logic (time math, stats, monthly hours), unit tested
 build/        App icon sources, the location helper app and the release-notes script
+docs/         Architecture notes and screenshots
 ```
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes how the pieces fit together, and [CONTRIBUTING.md](CONTRIBUTING.md) how to work on it.
 
 The app icon is drawn in `build/icon.svg`; `build/make-icon.sh` renders `icon.png` and `icon.icns`. The menu bar glyph is drawn in code in `src/main/tray/icon.ts`.
 
 ## Releases
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) typechecks, tests and packages every push and pull request, and keeps the DMGs as workflow artifacts. Pushing a version tag publishes a GitHub release with the DMGs and zips attached:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) typechecks, lints, checks formatting and tests every pull request and every push to main, then packages the app and keeps the DMGs and zips as workflow artifacts. Pushing a version tag also publishes a GitHub release with them attached:
 
 ```bash
-git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1
+git tag v0.6.0-beta.1 && git push origin v0.6.0-beta.1
 ```
 
 The app version comes from the tag, so `package.json` does not need a bump. Tags with a suffix such as `-beta.1` are published as pre-releases, and only reach people who already run a pre-release.
 
-The release description comes from `CHANGELOG.md`, so add a section for the version before tagging:
+The release description comes from `CHANGELOG.md`. Changes collect under `## [Unreleased]`; before tagging, rename that heading to the version:
 
 ```markdown
-## [0.2.0-beta.1] - 2026-10-01
+## [0.6.0-beta.1] - 2027-01-15
 
 ### Added
 
 - What changed, in a sentence someone else would understand.
 ```
 
-`npm run release-notes 0.2.0-beta.1` prints what the release will say, and the workflow fails when the section is missing — the app shows these notes before it updates, so a release without them is a bug.
+`npm run release-notes 0.6.0-beta.1` prints what the release will say, and the workflow fails when the section is missing — the app shows these notes before it updates, so a release without them is a bug.

@@ -20,7 +20,8 @@ function comparePre(a: (string | number)[], b: (string | number)[]): number {
   // A version with a prerelease ranks below the same version without one (1.0.0-beta < 1.0.0).
   if (!a.length || !b.length) return a.length === b.length ? 0 : a.length ? -1 : 1
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i], y = b[i]
+    const x = a[i],
+      y = b[i]
     if (x === undefined) return -1
     if (y === undefined) return 1
     if (x === y) continue
@@ -35,7 +36,8 @@ function comparePre(a: (string | number)[], b: (string | number)[]): number {
 
 /** -1, 0 or 1. Unparsable versions sort below parsable ones. */
 export function compareVersions(a: string, b: string): number {
-  const x = parseVersion(a), y = parseVersion(b)
+  const x = parseVersion(a),
+    y = parseVersion(b)
   if (!x || !y) return x === y ? 0 : x ? 1 : -1
   for (const k of ['major', 'minor', 'patch'] as const) if (x[k] !== y[k]) return x[k] < y[k] ? -1 : 1
   return comparePre(x.pre, y.pre)

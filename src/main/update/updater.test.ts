@@ -1,5 +1,7 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Settings, UpdateState } from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/types'
 
@@ -22,7 +24,8 @@ vi.mock('./install', () => ({
 
 const { createUpdater } = await import('./index')
 
-const release = (tag: string, digest?: string) => ({
+const SHA = 'a'.repeat(64)
+const release = (tag: string, digest: string | null = `sha256:${SHA}`) => ({
   tag_name: tag,
   body: '### Added\n- Something',
   published_at: '2026-09-20T10:00:00Z',
@@ -30,13 +33,16 @@ const release = (tag: string, digest?: string) => ({
   assets: [{ name: `TTT-${tag.slice(1)}-${process.arch}.zip`, browser_download_url: 'https://example.test/a.zip', size: 1000, digest }]
 })
 
+let temp: string
+
 function setup(overrides: Partial<Settings> = {}) {
   let settings: Settings = { ...DEFAULT_SETTINGS, ...overrides }
   const states: UpdateState[] = []
   const quit = vi.fn()
   const updater = createUpdater({
     currentVersion: '1.0.0',
-    tempDir: tmpdir(),
+    tempDir: temp,
+    logDir: join(temp, 'logs'),
     getSettings: () => settings,
     setSettings: (patch) => void (settings = { ...settings, ...patch }),
     onChange: (s) => void states.push(s),
@@ -47,11 +53,26 @@ function setup(overrides: Partial<Settings> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  temp = mkdtempSync(join(tmpdir(), 'ttt-updater-test-'))
   canInstall.mockReturnValue(true)
   appBundlePath.mockReturnValue('/Applications/TTT.app')
-  downloadAsset.mockResolvedValue({ path: '/tmp/a.zip', sha256: 'a'.repeat(64) })
-  stageUpdate.mockResolvedValue('/tmp/staged/TTT.app')
+  downloadAsset.mockResolvedValue({ path: '/tmp/a.zip', sha256: SHA })
+  // Unpacks into the real temporary directory the updater made, as the real one does.
+  stageUpdate.mockImplementation(async (_zip: string, dir: string) => {
+    const app = join(dir, 'TTT.app')
+    mkdirSync(app, { recursive: true })
+    return app
+  })
 })
+afterEach(() => {
+  rmSync(temp, { recursive: true, force: true })
+  vi.restoreAllMocks()
+})
+
+/** Directories the updater made for its downloads. */
+const downloadDirs = (): string[] => (existsSync(temp) ? readdirSync(temp).filter((n: string) => n.startsWith('ttt-update-')) : [])
 
 describe('check', () => {
   it('offers a newer release', async () => {
@@ -114,6 +135,40 @@ describe('download', () => {
     expect(stageUpdate).not.toHaveBeenCalled()
   })
 
+  it('refuses a release without a checksum before downloading anything', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0', null)])
+    const { updater } = setup()
+    await updater.check(true)
+    const s = await updater.download()
+    expect(s.phase).toBe('error')
+    expect(s.error).toMatch(/no checksum/)
+    expect(downloadAsset).not.toHaveBeenCalled()
+  })
+
+  it('can be retried after a failed download, and leaves nothing behind', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    downloadAsset.mockRejectedValueOnce(new Error('The download stalled. Check your connection and try again.'))
+    const { updater } = setup()
+    await updater.check(true)
+    expect((await updater.download()).phase).toBe('error')
+    expect(downloadDirs()).toEqual([])
+    expect((await updater.download()).phase).toBe('ready')
+  })
+
+  it('cancels a download in flight when stopped', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    downloadAsset.mockImplementation(
+      (_u: string, _d: string, _s: number, _p: unknown, opts: { signal: AbortSignal }) =>
+        new Promise((_res, rej) => opts.signal.addEventListener('abort', () => rej(new Error('The download was cancelled'))))
+    )
+    const { updater } = setup()
+    await updater.check(true)
+    const pending = updater.download()
+    await vi.waitFor(() => expect(downloadAsset).toHaveBeenCalled())
+    updater.stop()
+    expect((await pending).error).toBe('The download was cancelled')
+  })
+
   it('accepts a download that matches its checksum', async () => {
     fetchReleases.mockResolvedValue([release('v1.1.0', `sha256:${'A'.repeat(64)}`)])
     const { updater } = setup()
@@ -149,8 +204,49 @@ describe('install', () => {
     await updater.check(true)
     await updater.download()
     await updater.install()
-    expect(installAndRestart).toHaveBeenCalledWith('/tmp/staged/TTT.app', '/Applications/TTT.app', expect.stringContaining('install.sh'))
+    expect(installAndRestart).toHaveBeenCalledWith({
+      staged: expect.stringContaining('TTT.app'),
+      target: '/Applications/TTT.app',
+      version: '1.1.0',
+      scriptPath: expect.stringContaining('install.sh'),
+      logDir: join(temp, 'logs')
+    })
     expect(quit).toHaveBeenCalled()
+  })
+
+  it('leaves the download to the install script when the app quits', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    const { updater } = setup()
+    await updater.check(true)
+    await updater.download()
+    await updater.install()
+    const { staged, scriptPath } = installAndRestart.mock.calls[0][0] as { staged: string; scriptPath: string }
+    // What before-quit does once install() has called quit.
+    updater.stop()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(existsSync(staged)).toBe(true)
+    expect(existsSync(dirname(scriptPath))).toBe(true)
+  })
+
+  it('still cleans up on quit when nothing was handed over', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    const { updater } = setup()
+    await updater.check(true)
+    await updater.download()
+    expect(downloadDirs()).toHaveLength(1)
+    updater.stop()
+    await vi.waitFor(() => expect(downloadDirs()).toEqual([]))
+  })
+
+  it('reports a failure to start the install and does not quit', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    installAndRestart.mockRejectedValueOnce(new Error('disk full'))
+    const { updater, quit } = setup()
+    await updater.check(true)
+    await updater.download()
+    await updater.install()
+    expect(quit).not.toHaveBeenCalled()
+    expect(updater.state().error).toMatch(/disk full/)
   })
 
   it('does nothing when no download is ready', async () => {

@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  endHours, flexNow, hoursInMonth, migrateMonthlyHours, monthHours, monthTotals, monthlyMinutes, normalizeChanges,
-  projectsWithoutHours, resumeHours, setHoursAt, type HoursChange
+  endHours,
+  flexNow,
+  hoursInMonth,
+  migrateMonthlyHours,
+  monthHours,
+  monthTotals,
+  monthlyHoursFor,
+  monthlyMinutes,
+  normalizeChanges,
+  projectsWithoutHours,
+  resumeHours,
+  setHoursAt,
+  type HoursChange
 } from './hours'
 import { makeTargets } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
@@ -92,11 +103,35 @@ describe('hours history', () => {
   })
   it('ends hours and resumes them', () => {
     const ended = endHours(h, '2027-01')
-    expect(ended).toEqual([{ from: null, min: 1800 }, { from: '2027-01', min: 0 }])
+    expect(ended).toEqual([
+      { from: null, min: 1800 },
+      { from: '2027-01', min: 0 }
+    ])
     expect(resumeHours(ended, '2027-01')).toEqual([{ from: null, min: 1800 }])
   })
+  it('carries the hours on when a project is restored in a later month', () => {
+    // Archived in December 2026 (hours end from January), restored in March 2027.
+    const ended = endHours([{ from: null, min: 1800 }], '2027-01')
+    const back = resumeHours(ended, '2027-04')
+    expect(back).toEqual([
+      { from: null, min: 1800 },
+      { from: '2027-01', min: 0 },
+      { from: '2027-04', min: 1800 }
+    ])
+    expect(hoursInMonth(back, '2026-12')).toBe(1800)
+    expect(hoursInMonth(back, '2027-02')).toBe(0) // while archived
+    expect(hoursInMonth(back, '2027-04')).toBe(1800)
+    // A project whose hours never ended stays as it is.
+    expect(resumeHours([{ from: null, min: 1800 }], '2027-04')).toEqual([{ from: null, min: 1800 }])
+  })
   it('sorts and keeps one change per month', () => {
-    expect(normalizeChanges([{ from: '2027-03', min: 1 }, { from: null, min: 2 }, { from: '2027-03', min: 3 }])).toEqual([
+    expect(
+      normalizeChanges([
+        { from: '2027-03', min: 1 },
+        { from: null, min: 2 },
+        { from: '2027-03', min: 3 }
+      ])
+    ).toEqual([
       { from: null, min: 2 },
       { from: '2027-03', min: 3 }
     ])
@@ -105,10 +140,14 @@ describe('hours history', () => {
 
 describe('migrateMonthlyHours', () => {
   it('moves one total to the default project, since the start', () => {
-    expect(migrateMonthlyHours({ monthlyHoursMin: 1800, monthlyHoursByProject: false, projectMonthlyMin: { '2': 600 } }, 1, [1, 2])).toEqual({ '1': [{ from: null, min: 1800 }] })
+    expect(migrateMonthlyHours({ monthlyHoursMin: 1800, monthlyHoursByProject: false, projectMonthlyMin: { '2': 600 } }, 1, [1, 2])).toEqual({
+      '1': [{ from: null, min: 1800 }]
+    })
   })
   it('keeps per-project hours of active projects', () => {
-    expect(migrateMonthlyHours({ monthlyHoursByProject: true, projectMonthlyMin: { '1': 600, '2': 0, '3': 300 } }, 1, [1, 2])).toEqual({ '1': [{ from: null, min: 600 }] })
+    expect(migrateMonthlyHours({ monthlyHoursByProject: true, projectMonthlyMin: { '1': 600, '2': 0, '3': 300 } }, 1, [1, 2])).toEqual({
+      '1': [{ from: null, min: 600 }]
+    })
   })
   it('clears hours that were switched off, so every project asks for them', () => {
     expect(migrateMonthlyHours({ monthlyHoursMin: 0, projectMonthlyMin: { '1': 600 } }, 1, [1])).toEqual({})
@@ -116,5 +155,32 @@ describe('migrateMonthlyHours', () => {
   it('does nothing once migrated', () => {
     expect(migrateMonthlyHours({ projectHours: {}, monthlyHoursMin: 600 }, 1, [1])).toBeNull()
     expect(migrateMonthlyHours({}, 1, [1])).toBeNull()
+  })
+})
+
+describe('targets before the first monthly hours', () => {
+  // A project with hours from November 2026 on; before that nothing was set.
+  const hours = { '1': [{ from: '2026-11', min: 100 * 60 }] }
+  const targets = makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: monthlyHoursFor(hours, [1]) })
+  it('keeps the weekly schedule as the target until a project has hours', () => {
+    expect(targets('2026-10-01').expectedMin).toBe(480) // a Thursday
+    expect(targets('2026-10-03').expectedMin).toBe(0) // a Saturday
+    expect(monthlyHoursFor(hours, [1])('2026-10')).toBeNull()
+  })
+  it('targets the monthly hours from the first change on', () => {
+    // November 2026 has 21 weekdays: 6000 / 21 = 285.7.
+    expect(targets('2026-11-02').expectedMin).toBeGreaterThanOrEqual(285)
+    expect(targets('2026-11-02').expectedMin).toBeLessThanOrEqual(286)
+    expect(monthlyHoursFor(hours, [1])('2026-11')).toBe(6000)
+  })
+  it('counts 0 h as set: a project with 0 h is a target of 0, not the schedule', () => {
+    const zero = makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: monthlyHoursFor({ '1': [{ from: null, min: 0 }] }, [1]) })
+    expect(zero('2026-10-01').expectedMin).toBe(0)
+  })
+  it('uses the hours of the projects that have them, even when another starts later', () => {
+    const two = { '1': [{ from: null, min: 60 * 60 }], '2': [{ from: '2026-11', min: 40 * 60 }] }
+    expect(monthlyHoursFor(two, [1, 2])('2026-10')).toBe(3600)
+    expect(monthlyHoursFor(two, [1, 2])('2026-11')).toBe(6000)
+    expect(monthlyHoursFor({}, [1, 2])('2026-11')).toBeNull()
   })
 })

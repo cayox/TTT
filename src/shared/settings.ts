@@ -59,7 +59,9 @@ const CHECK: { [K in Key]: (v: unknown) => Settings[K] | undefined } = {
     const out: Settings['projectHours'] = {}
     for (const [id, list] of Object.entries(v)) {
       if (!Array.isArray(list)) return undefined
-      const ok = list.every((c) => isObj(c) && (c.from === null || (typeof c.from === 'string' && MONTH.test(c.from))) && isMinutes(c.min) && (c.min as number) <= 744 * 60)
+      const ok = list.every(
+        (c) => isObj(c) && (c.from === null || (typeof c.from === 'string' && MONTH.test(c.from))) && isMinutes(c.min) && (c.min as number) <= 744 * 60
+      )
       if (!ok) return undefined
       out[id] = normalizeChanges(list as HoursChange[])
     }
@@ -106,3 +108,21 @@ export function readSettings(stored: Record<string, unknown>): Settings {
   return { ...DEFAULT_SETTINGS, ...cleanPatch(stored).clean }
 }
 
+/**
+ * Settings from an import: like cleanPatch, but the monthly hours are checked per project, so one
+ * broken history only loses that project's hours (it then asks for them) instead of everyone's.
+ * Rejected project hours are named `projectHours.<id>`.
+ */
+export function cleanImportedSettings(stored: Record<string, unknown>): { clean: Partial<Settings>; rejected: string[] } {
+  const { projectHours, ...rest } = stored
+  const { clean, rejected } = cleanPatch(rest)
+  if (projectHours === undefined) return { clean, rejected }
+  if (!isObj(projectHours)) return { clean, rejected: [...rejected, 'projectHours'] }
+  const hours: Settings['projectHours'] = {}
+  for (const [id, list] of Object.entries(projectHours)) {
+    const ok = /^[1-9]\d*$/.test(id) ? CHECK.projectHours({ [id]: list }) : undefined
+    if (ok) hours[id] = ok[id]
+    else rejected.push(`projectHours.${id}`)
+  }
+  return { clean: { ...clean, projectHours: hours }, rejected }
+}

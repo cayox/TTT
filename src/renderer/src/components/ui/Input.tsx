@@ -3,6 +3,7 @@ import { Minus, Plus } from '@phosphor-icons/react'
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 import { cx } from './cx'
 import { minuteOptions } from '../../../../shared/slots'
+import { clampNumber, commitNumber, parseDuration, showDuration, showNumber } from './fields'
 
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
   label?: string
@@ -38,11 +39,7 @@ export function Input({ label, error, suffix, numeric, invalid, className, id, r
           id={fid}
           aria-invalid={!!error || !!invalid}
           {...rest}
-          className={cx(
-            'min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-faint',
-            numeric && 'tnum text-right',
-            className
-          )}
+          className={cx('min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-faint', numeric && 'tnum text-right', className)}
         />
         {suffix && <span className="ml-1.5 text-xs text-faint">{suffix}</span>}
       </div>
@@ -52,6 +49,8 @@ export function Input({ label, error, suffix, numeric, invalid, className, id, r
 
 export interface NumberFieldProps {
   label?: string
+  /** Accessible name when there is no visible label. */
+  ariaLabel?: string
   value: number
   onChange: (v: number) => void
   min?: number
@@ -64,10 +63,24 @@ export interface NumberFieldProps {
   precision?: number
 }
 
-/** Stepper number input, e.g. hours per weekday. */
-export function NumberField({ label, value, onChange, min = 0, max = 24, step = 0.5, suffix, error, precision = 1 }: NumberFieldProps) {
-  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n * 1000) / 1000))
+/** Stepper number input, e.g. hours per weekday. Typing commits on blur or Enter; the buttons and arrow keys commit at once. */
+export function NumberField({ label, ariaLabel, value, onChange, min = 0, max = 24, step = 0.5, suffix, error, precision = 1 }: NumberFieldProps) {
   const id = useId()
+  const [draft, setDraft] = useState(showNumber(value, precision))
+  useEffect(() => {
+    setDraft(showNumber(value, precision))
+  }, [value, precision])
+  const set = (n: number): void => {
+    const v = clampNumber(n, min, max)
+    if (v !== value) onChange(v)
+    else setDraft(showNumber(value, precision))
+  }
+  const commit = (): void => {
+    const n = commitNumber(draft, min, max)
+    if (n === null) setDraft(showNumber(value, precision))
+    else set(n)
+  }
+  const btn = 'grid h-full w-7 place-items-center text-muted transition-colors hover:bg-sunken hover:text-fg'
   return (
     <div className="flex flex-col gap-1.5">
       {label && (
@@ -82,25 +95,26 @@ export function NumberField({ label, value, onChange, min = 0, max = 24, step = 
           error ? 'border-danger' : 'border-line-strong'
         )}
       >
-        <button type="button" aria-label="Decrease" onClick={() => onChange(clamp(value - step))} className="grid h-full w-7 place-items-center text-muted transition-colors hover:bg-sunken hover:text-fg">
+        <button type="button" aria-label="Decrease" onClick={() => set(value - step)} className={btn}>
           <Minus size={12} />
         </button>
         <input
           id={id}
+          aria-label={label ? undefined : ariaLabel}
           inputMode="decimal"
-          value={Number.isFinite(value) ? value.toFixed(precision) : ''}
-          onChange={(e) => {
-            const n = parseFloat(e.target.value.replace(',', '.'))
-            if (!Number.isNaN(n)) onChange(clamp(n))
-          }}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowUp') (e.preventDefault(), onChange(clamp(value + step)))
-            if (e.key === 'ArrowDown') (e.preventDefault(), onChange(clamp(value - step)))
+            if (e.key === 'Enter') commit()
+            if (e.key === 'Escape') setDraft(showNumber(value, precision))
+            if (e.key === 'ArrowUp') (e.preventDefault(), set(value + step))
+            if (e.key === 'ArrowDown') (e.preventDefault(), set(value - step))
           }}
           className="tnum min-w-0 w-14 flex-1 bg-transparent text-center text-[13px] outline-none"
         />
         {suffix && <span className="pr-1 text-xs text-faint">{suffix}</span>}
-        <button type="button" aria-label="Increase" onClick={() => onChange(clamp(value + step))} className="grid h-full w-7 place-items-center text-muted transition-colors hover:bg-sunken hover:text-fg">
+        <button type="button" aria-label="Increase" onClick={() => set(value + step)} className={btn}>
           <Plus size={12} />
         </button>
       </div>
@@ -128,7 +142,19 @@ export function TimeField({ label, value, onChange, error, invalid, ariaLabel, s
   const id = useId()
   const minutes = minuteOptions(step)
   if (minutes.length === 60)
-    return <Input type="time" numeric label={label} aria-label={ariaLabel} value={value} onChange={(e) => onChange(e.target.value)} error={error} invalid={invalid} className="[color-scheme:inherit]" />
+    return (
+      <Input
+        type="time"
+        numeric
+        label={label}
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        error={error}
+        invalid={invalid}
+        className="[color-scheme:inherit]"
+      />
+    )
 
   const [h, m] = /^\d{1,2}:\d{2}$/.test(value) ? value.split(':').map(Number) : [NaN, NaN]
   // A time off the grid (e.g. recorded by Wi-Fi at 08:07) stays visible and selectable until changed.
@@ -151,33 +177,37 @@ export function TimeField({ label, value, onChange, error, invalid, ariaLabel, s
           error || invalid ? 'border-danger' : 'border-line-strong'
         )}
       >
-        <select id={id} aria-label="Hour" value={Number.isNaN(h) ? '' : h} onChange={(e) => set(Number(e.target.value), Number.isNaN(m) ? minutes[0] : m)} className={cx(sel, 'w-7')}>
+        <select
+          id={id}
+          aria-label="Hour"
+          value={Number.isNaN(h) ? '' : h}
+          onChange={(e) => set(Number(e.target.value), Number.isNaN(m) ? minutes[0] : m)}
+          className={cx(sel, 'w-7')}
+        >
           {Number.isNaN(h) && <option value="">--</option>}
           {HOURS.map((x) => (
-            <option key={x} value={x}>{two(x)}</option>
+            <option key={x} value={x}>
+              {two(x)}
+            </option>
           ))}
         </select>
         <span className="text-[13px] text-faint">:</span>
-        <select aria-label="Minute" value={Number.isNaN(m) ? '' : m} onChange={(e) => set(Number.isNaN(h) ? 9 : h, Number(e.target.value))} className={cx(sel, 'w-7')}>
+        <select
+          aria-label="Minute"
+          value={Number.isNaN(m) ? '' : m}
+          onChange={(e) => set(Number.isNaN(h) ? 9 : h, Number(e.target.value))}
+          className={cx(sel, 'w-7')}
+        >
           {Number.isNaN(m) && <option value="">--</option>}
           {mins.map((x) => (
-            <option key={x} value={x}>{two(x)}</option>
+            <option key={x} value={x}>
+              {two(x)}
+            </option>
           ))}
         </select>
       </div>
     </div>
   )
-}
-
-const pad2 = (n: number): string => String(n).padStart(2, '0')
-const showDuration = (min: number): string => `${Math.floor(min / 60)}:${pad2(min % 60)}`
-/** Accepts "7:30", "7.5", "7,5" or "7" (hours). Returns minutes or null. */
-function parseDuration(v: string): number | null {
-  const t = v.trim()
-  const hm = /^(\d{1,2}):(\d{1,2})$/.exec(t)
-  if (hm) return Number(hm[2]) < 60 ? Number(hm[1]) * 60 + Number(hm[2]) : null
-  const n = Number(t.replace(',', '.'))
-  return t !== '' && Number.isFinite(n) ? Math.round(n * 60) : null
 }
 
 export interface DurationFieldProps {
@@ -199,7 +229,7 @@ export function DurationField({ value, onChange, label, ariaLabel, step = 15, ma
   useEffect(() => {
     setDraft(show(value))
   }, [value])
-  const clamp = (m: number): number => Math.min(max, Math.max(0, m))
+  const clamp = (m: number): number => clampNumber(m, 0, max)
   const base = value ?? 0
   const commit = (): void => {
     const m = parseDuration(draft)

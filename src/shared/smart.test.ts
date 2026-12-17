@@ -26,26 +26,27 @@ describe('data export', () => {
   const dump = {
     app: 'TTT',
     format: 1,
-    exportedAt: 1,
+    exportedAt: t(2026, 10, 3, 12),
     version: '1',
-    sessions: [s(1, 1000, 2000), s(2, 3000, null, { projectId: 9 })],
+    sessions: [s(1, t(2026, 10, 3, 8), t(2026, 10, 3, 9)), s(2, t(2026, 10, 3, 10), null, { projectId: 9 })],
     projects,
     schedule: DEFAULT_SCHEDULE,
     overrides: [{ date: '2026-11-03', kind: 'sick', expectedMinutes: null }],
     settings: { theme: 'dark' }
   }
   it('round-trips a dump and drops dangling project ids', () => {
-    const d = parseDump(JSON.stringify(dump))
+    const d = parseDump(JSON.stringify(dump), t(2026, 10, 4))
     expect(d.sessions).toHaveLength(2)
     expect(d.sessions[1].projectId).toBeNull()
+    expect(d.sessions[1].endTs).toBe(t(2026, 10, 3, 12)) // was running: ends at the export time
     expect(d.overrides[0].kind).toBe('sick')
   })
   it('rejects files that are not a TTT export', () => {
     expect(() => parseDump('nope')).toThrow(/JSON/)
     expect(() => parseDump('{"app":"Other"}')).toThrow(/not a TTT/)
     expect(() => parseDump(JSON.stringify({ ...dump, format: 2 }))).toThrow(/format/)
-    expect(() => parseDump(JSON.stringify({ ...dump, sessions: [s(1, 5, 1)] }))).toThrow(/session/)
-    expect(() => parseDump(JSON.stringify({ ...dump, sessions: [s(1, 5, null), s(2, 9, null)] }))).toThrow(/running/)
+    expect(() => parseDump(JSON.stringify({ ...dump, sessions: [s(1, t(2026, 1, 1, 9), t(2026, 1, 1, 8))] }))).toThrow(/session/)
+    expect(() => parseDump(JSON.stringify({ ...dump, sessions: [s(1, t(2026, 10, 3, 8), null), s(2, t(2026, 10, 3, 9), null)] }))).toThrow(/running/)
   })
   it('writes CSV with quoting', () => {
     const csv = sessionsCsv([s(1, t(2026, 10, 2, 8), t(2026, 10, 2, 9, 30), { projectId: 2, note: 'Said "hi"' })], projects, 0)

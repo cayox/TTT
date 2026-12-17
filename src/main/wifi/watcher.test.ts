@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createWifiWatcher, distanceM, matchWorkNetwork, matchWorkPlace } from './watcher'
-import { bundleOf, parseArpMac, parseRouteGateway } from './ssid'
+import { bundleOf, parseArpMac, parseRouteGateway, parseWifiDevice } from './ssid'
 import { parseFix } from './location'
 
 function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string, string> } = {}) {
@@ -9,86 +9,278 @@ function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string
   let router: string | null = null
   let running = false
   const learnRouter = vi.fn()
-  const onStart = vi.fn(() => { running = true })
-  const onStop = vi.fn(() => { running = false })
+  const onStart = vi.fn(() => {
+    running = true
+  })
+  const onStop = vi.fn(() => {
+    running = false
+  })
   const w = createWifiWatcher({
     getNetwork: async () => ({ ssid, routerId: router }),
     getSettings: () => ({ workSsids: ['Office'], networkRouters: opts.routers ?? {}, graceMinutes: grace, autoTrack: true }),
-    now: () => t, onStart, onStop, isRunning: () => running,
-    isWifiSession: () => running && !!opts.wifiSession, learnRouter
+    now: () => t,
+    onStart,
+    onStop,
+    isRunning: () => running,
+    isWifiSession: () => running && !!opts.wifiSession,
+    learnRouter
   })
-  return { w, onStart, onStop, learnRouter, setRouter: (r: string | null) => (router = r), set: (s: string | null) => (ssid = s), adv: (m: number) => (t += m * 60000), setRunning: (r: boolean) => (running = r), time: () => t }
+  return {
+    w,
+    onStart,
+    onStop,
+    learnRouter,
+    setRouter: (r: string | null) => (router = r),
+    set: (s: string | null) => (ssid = s),
+    adv: (m: number) => (t += m * 60000),
+    setRunning: (r: boolean) => (running = r),
+    time: () => t
+  }
 }
 
 describe('wifi watcher', () => {
   it('starts on work ssid, case-insensitive/trimmed', async () => {
-    const s = setup(); s.set('  office '); await s.w.tick()
-    expect(s.onStart).toHaveBeenCalledOnce(); expect(s.w.startedByWatcher).toBe(true)
-    await s.w.tick(); expect(s.onStart).toHaveBeenCalledOnce()
+    const s = setup()
+    s.set('  office ')
+    await s.w.tick()
+    expect(s.onStart).toHaveBeenCalledOnce()
+    expect(s.w.startedByWatcher).toBe(true)
+    await s.w.tick()
+    expect(s.onStart).toHaveBeenCalledOnce()
   })
   it('stops after grace with last-seen timestamp', async () => {
-    const s = setup(); s.set('Office'); await s.w.tick(); const seen = s.time()
-    s.set('Home'); s.adv(3); await s.w.tick(); expect(s.onStop).not.toHaveBeenCalled()
-    s.adv(3); await s.w.tick(); expect(s.onStop).toHaveBeenCalledWith(seen)
+    const s = setup()
+    s.set('Office')
+    await s.w.tick()
+    const seen = s.time()
+    s.set('Home')
+    s.adv(3)
+    await s.w.tick()
+    expect(s.onStop).not.toHaveBeenCalled()
+    s.adv(3)
+    await s.w.tick()
+    expect(s.onStop).toHaveBeenCalledWith(seen)
   })
   it('reconnect within grace cancels stop', async () => {
-    const s = setup(); s.set('Office'); await s.w.tick()
-    s.set(null); s.adv(4); await s.w.tick()
-    s.set('Office'); s.adv(1); await s.w.tick()
-    s.set(null); s.adv(4); await s.w.tick()
+    const s = setup()
+    s.set('Office')
+    await s.w.tick()
+    s.set(null)
+    s.adv(4)
+    await s.w.tick()
+    s.set('Office')
+    s.adv(1)
+    await s.w.tick()
+    s.set(null)
+    s.adv(4)
+    await s.w.tick()
     expect(s.onStop).not.toHaveBeenCalled()
   })
   it('does not stop manual sessions', async () => {
-    const s = setup(); s.setRunning(true); s.set('Office'); await s.w.tick()
-    s.set('Home'); s.adv(10); await s.w.tick()
-    expect(s.onStart).not.toHaveBeenCalled(); expect(s.onStop).not.toHaveBeenCalled()
+    const s = setup()
+    s.setRunning(true)
+    s.set('Office')
+    await s.w.tick()
+    s.set('Home')
+    s.adv(10)
+    await s.w.tick()
+    expect(s.onStart).not.toHaveBeenCalled()
+    expect(s.onStop).not.toHaveBeenCalled()
   })
   it('stays off after clocking out until the network was left', async () => {
-    const s = setup(); s.set('Office'); await s.w.tick(); expect(s.onStart).toHaveBeenCalledTimes(1)
-    s.setRunning(false); s.w.holdUntilLeave()
-    s.adv(1); await s.w.tick(); expect(s.onStart).toHaveBeenCalledTimes(1)
-    s.set(null); s.adv(2); await s.w.tick(); s.set('Office'); s.adv(1); await s.w.tick()
+    const s = setup()
+    s.set('Office')
+    await s.w.tick()
+    expect(s.onStart).toHaveBeenCalledTimes(1)
+    s.setRunning(false)
+    s.w.holdUntilLeave()
+    s.adv(1)
+    await s.w.tick()
+    expect(s.onStart).toHaveBeenCalledTimes(1)
+    s.set(null)
+    s.adv(2)
+    await s.w.tick()
+    s.set('Office')
+    s.adv(1)
+    await s.w.tick()
     expect(s.onStart).toHaveBeenCalledTimes(1) // a short blip is not leaving
-    s.set('Home'); s.adv(1); await s.w.tick(); s.adv(6); await s.w.tick()
-    s.set('Office'); s.adv(60); await s.w.tick(); expect(s.onStart).toHaveBeenCalledTimes(2)
+    s.set('Home')
+    s.adv(1)
+    await s.w.tick()
+    s.adv(6)
+    await s.w.tick()
+    s.set('Office')
+    s.adv(60)
+    await s.w.tick()
+    expect(s.onStart).toHaveBeenCalledTimes(2)
   })
   it('starting by hand clears the hold', async () => {
-    const s = setup(); s.set('Office'); s.w.holdUntilLeave(); s.w.markManual(); await s.w.tick()
+    const s = setup()
+    s.set('Office')
+    s.w.holdUntilLeave()
+    s.w.markManual()
+    await s.w.tick()
     expect(s.onStart).toHaveBeenCalledOnce()
   })
   it('still stops a Wi-Fi session after the app restarted', async () => {
-    const s = setup(5, { wifiSession: true }); s.setRunning(true); s.set('Office'); await s.w.tick()
-    expect(s.w.startedByWatcher).toBe(true); const seen = s.time()
-    s.set('Home'); s.adv(6); await s.w.tick(); expect(s.onStop).toHaveBeenCalledWith(seen)
+    const s = setup(5, { wifiSession: true })
+    s.setRunning(true)
+    s.set('Office')
+    await s.w.tick()
+    expect(s.w.startedByWatcher).toBe(true)
+    const seen = s.time()
+    s.set('Home')
+    s.adv(6)
+    await s.w.tick()
+    expect(s.onStop).toHaveBeenCalledWith(seen)
   })
   it('ends the session at the last sighting when the Mac slept, then starts a new one on wake', async () => {
-    const s = setup(5); s.set('Office'); await s.w.tick(); const seen = s.time()
-    s.adv(14 * 60); await s.w.tick() // overnight, wakes still at the office
-    expect(s.onStop).toHaveBeenCalledWith(seen); expect(s.onStart).toHaveBeenCalledTimes(2)
+    const s = setup(5)
+    s.set('Office')
+    await s.w.tick()
+    const seen = s.time()
+    s.adv(14 * 60)
+    await s.w.tick() // overnight, wakes still at the office
+    expect(s.onStop).toHaveBeenCalledWith(seen)
+    expect(s.onStart).toHaveBeenCalledTimes(2)
   })
   it('a short delay between polls is not sleep', async () => {
-    const s = setup(5); s.set('Office'); await s.w.tick(); s.adv(3); await s.w.tick()
+    const s = setup(5)
+    s.set('Office')
+    await s.w.tick()
+    s.adv(3)
+    await s.w.tick()
     expect(s.onStop).not.toHaveBeenCalled()
   })
   it('grace 0 does not stop on one failed read', async () => {
-    const s = setup(0); s.set('Office'); await s.w.tick()
-    s.set(null); s.adv(0.2); await s.w.tick(); s.set('Office'); s.adv(0.2); await s.w.tick()
+    const s = setup(0)
+    s.set('Office')
+    await s.w.tick()
+    s.set(null)
+    s.adv(0.2)
+    await s.w.tick()
+    s.set('Office')
+    s.adv(0.2)
+    await s.w.tick()
     expect(s.onStop).not.toHaveBeenCalled()
   })
   it('learns the router when the name is visible, once', async () => {
-    const s = setup(); s.set('Office'); s.setRouter('aa:bb:cc:dd:ee:ff'); await s.w.tick()
+    const s = setup()
+    s.set('Office')
+    s.setRouter('aa:bb:cc:dd:ee:ff')
+    await s.w.tick()
     expect(s.learnRouter).toHaveBeenCalledWith('Office', 'aa:bb:cc:dd:ee:ff')
-    const k = setup(5, { routers: { Office: 'aa:bb:cc:dd:ee:ff' } }); k.set('Office'); k.setRouter('aa:bb:cc:dd:ee:ff'); await k.w.tick()
+    const k = setup(5, { routers: { Office: 'aa:bb:cc:dd:ee:ff' } })
+    k.set('Office')
+    k.setRouter('aa:bb:cc:dd:ee:ff')
+    await k.w.tick()
     expect(k.learnRouter).not.toHaveBeenCalled()
   })
   it('does not start when autoTrack off', async () => {
     const onStart = vi.fn()
-    const w = createWifiWatcher({ getNetwork: async () => ({ ssid: 'Office', routerId: null }), getSettings: () => ({ workSsids: ['Office'], networkRouters: {}, graceMinutes: 1, autoTrack: false }), now: () => 0, onStart, onStop: vi.fn(), isRunning: () => false })
-    await w.tick(); expect(onStart).not.toHaveBeenCalled()
+    const w = createWifiWatcher({
+      getNetwork: async () => ({ ssid: 'Office', routerId: null }),
+      getSettings: () => ({ workSsids: ['Office'], networkRouters: {}, graceMinutes: 1, autoTrack: false }),
+      now: () => 0,
+      onStart,
+      onStop: vi.fn(),
+      isRunning: () => false
+    })
+    await w.tick()
+    expect(onStart).not.toHaveBeenCalled()
   })
   it('polls on interval', async () => {
-    vi.useFakeTimers(); const s = setup(); s.set('Office'); s.w.start()
-    await vi.advanceTimersByTimeAsync(10000); expect(s.onStart).toHaveBeenCalledOnce(); s.w.stop(); vi.useRealTimers()
+    vi.useFakeTimers()
+    const s = setup()
+    s.set('Office')
+    s.w.start()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(s.onStart).toHaveBeenCalledOnce()
+    s.w.stop()
+    vi.useRealTimers()
+  })
+})
+
+describe('wifi watcher across restarts', () => {
+  const H = 3600000
+  function make(o: { hold?: number | null; wifiSession?: boolean; alive?: number | null; autoTrack?: boolean; ssids?: string[] } = {}) {
+    const state = { t: 10 * H, ssid: 'Office' as string | null, running: !!o.wifiSession, hold: o.hold ?? null }
+    const getNetwork = vi.fn(async () => ({ ssid: state.ssid, routerId: null }))
+    const onStart = vi.fn(() => void (state.running = true))
+    const onStop = vi.fn(() => void (state.running = false))
+    const saveHold = vi.fn((v: number | null) => void (state.hold = v))
+    const w = createWifiWatcher({
+      getNetwork,
+      getSettings: () => ({ workSsids: o.ssids ?? ['Office'], networkRouters: {}, graceMinutes: 5, autoTrack: o.autoTrack ?? true }),
+      now: () => state.t,
+      onStart,
+      onStop,
+      isRunning: () => state.running,
+      isWifiSession: () => state.running && !!o.wifiSession,
+      loadHold: () => state.hold,
+      saveHold,
+      lastAlive: () => o.alive ?? null
+    })
+    return { w, state, getNetwork, onStart, onStop, saveHold, adv: (min: number) => void (state.t += min * 60000) }
+  }
+
+  it('keeps the hold after clocking out through a restart at the office', async () => {
+    const a = make()
+    a.w.holdUntilLeave()
+    expect(a.saveHold).toHaveBeenLastCalledWith(a.state.t)
+    // The app restarts, still at the office: the new watcher reads the stored hold.
+    const b = make({ hold: a.state.hold })
+    await b.w.tick()
+    expect(b.onStart).not.toHaveBeenCalled()
+    // Leaving for the grace period ends it, and arriving again starts tracking.
+    b.state.ssid = 'Home'
+    b.adv(1)
+    await b.w.tick()
+    b.adv(6)
+    await b.w.tick()
+    expect(b.saveHold).toHaveBeenLastCalledWith(null)
+    b.state.ssid = 'Office'
+    b.adv(30)
+    await b.w.tick()
+    expect(b.onStart).toHaveBeenCalledOnce()
+  })
+
+  it('drops a hold left from the day before', async () => {
+    const a = make({ hold: 10 * H - 13 * H })
+    await a.w.tick()
+    expect(a.onStart).toHaveBeenCalledOnce()
+    expect(a.saveHold).toHaveBeenCalledWith(null)
+  })
+
+  it('ends a Wi-Fi session taken over after a restart away from work at the last heartbeat', async () => {
+    const alive = 10 * H - 2 * H
+    const a = make({ wifiSession: true, alive })
+    a.state.ssid = 'Home'
+    await a.w.tick()
+    expect(a.onStop).toHaveBeenCalledWith(alive)
+  })
+
+  it('keeps a Wi-Fi session taken over at work running', async () => {
+    const a = make({ wifiSession: true, alive: 10 * H - 30000 })
+    await a.w.tick()
+    a.adv(10)
+    await a.w.tick()
+    expect(a.onStop).not.toHaveBeenCalled()
+  })
+
+  it('does not read the network when auto-tracking is off and it owns no session', async () => {
+    const a = make({ autoTrack: false })
+    await a.w.tick()
+    expect(a.getNetwork).not.toHaveBeenCalled()
+  })
+
+  it('does not read the network when nothing is set to match, but still ends its session', async () => {
+    const a = make({ wifiSession: true, ssids: [], alive: 10 * H })
+    await a.w.tick()
+    a.adv(6)
+    await a.w.tick()
+    expect(a.getNetwork).not.toHaveBeenCalled()
+    expect(a.onStop).toHaveBeenCalledWith(10 * H)
   })
 })
 
@@ -104,6 +296,12 @@ describe('network matching', () => {
     expect(parseArpMac('? (192.168.178.1) at 60:b5:8d:96:36:fa on en0 ifscope [ethernet]')).toBe('60:b5:8d:96:36:fa')
     expect(parseArpMac('? (10.0.0.1) at 0:1b:2:aa:b:c on en0')).toBe('00:1b:02:aa:0b:0c')
     expect(parseArpMac('? (10.0.0.1) at (incomplete) on en0')).toBeNull()
+  })
+  it('finds the Wi-Fi device in networksetup output', () => {
+    const out = 'Hardware Port: Ethernet\nDevice: en1\nEthernet Address: x\n\nHardware Port: Wi-Fi\nDevice: en0\nEthernet Address: y'
+    expect(parseWifiDevice(out)).toBe('en0')
+    expect(parseWifiDevice('Hardware Port: Ethernet\nDevice: en1')).toBeNull()
+    expect(parseWifiDevice(null)).toBeNull()
   })
 })
 
@@ -131,28 +329,52 @@ describe('work places', () => {
     let ssid: string | null = null
     let running = false
     const getLocation = vi.fn(async () => fix)
-    const onStart = vi.fn(() => { running = true })
-    const onStop = vi.fn(() => { running = false })
+    const onStart = vi.fn(() => {
+      running = true
+    })
+    const onStop = vi.fn(() => {
+      running = false
+    })
     const w = createWifiWatcher({
       getNetwork: async () => ({ ssid, routerId: null }),
       getLocation,
       getSettings: () => ({ workSsids: ['HQ'], networkRouters: {}, workPlaces: [office], graceMinutes: 5, autoTrack: true }),
-      now: () => t, onStart, onStop, isRunning: () => running
+      now: () => t,
+      onStart,
+      onStop,
+      isRunning: () => running
     })
-    return { w, onStart, onStop, getLocation, setFix: (f: typeof fix) => (fix = f), setSsid: (s: string | null) => (ssid = s), adv: (m: number) => (t += m * 60000), time: () => t }
+    return {
+      w,
+      onStart,
+      onStop,
+      getLocation,
+      setFix: (f: typeof fix) => (fix = f),
+      setSsid: (s: string | null) => (ssid = s),
+      adv: (m: number) => (t += m * 60000),
+      time: () => t
+    }
   }
 
   it('starts at a place and stops after leaving it for the grace period', async () => {
     const s = placeSetup()
-    s.setFix(at(52.5201)); await s.w.tick()
+    s.setFix(at(52.5201))
+    await s.w.tick()
     expect(s.onStart).toHaveBeenCalledWith('Office')
     const seen = s.time()
-    s.setFix(at(52.54)); s.adv(3); await s.w.tick(); expect(s.onStop).not.toHaveBeenCalled()
-    s.adv(3); await s.w.tick(); expect(s.onStop).toHaveBeenCalledWith(seen)
+    s.setFix(at(52.54))
+    s.adv(3)
+    await s.w.tick()
+    expect(s.onStop).not.toHaveBeenCalled()
+    s.adv(3)
+    await s.w.tick()
+    expect(s.onStop).toHaveBeenCalledWith(seen)
   })
   it('prefers a work network and skips the location then', async () => {
     const s = placeSetup()
-    s.setSsid('HQ'); s.setFix(at(52.5201)); await s.w.tick()
+    s.setSsid('HQ')
+    s.setFix(at(52.5201))
+    await s.w.tick()
     expect(s.onStart).toHaveBeenCalledWith('HQ')
     expect(s.getLocation).not.toHaveBeenCalled()
   })

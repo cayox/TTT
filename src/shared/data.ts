@@ -2,8 +2,18 @@ import { formatClock } from './format'
 import { dateKey } from './time'
 import type { MonthReport } from './report'
 import { PROJECT_COLORS, type DayOverride, type Project, type Schedule, type Session, type Settings } from './types'
+import { EARLIEST_TS, MAX_SESSION_MS, SLACK_MS, overrideProblem, sessionProblem } from './validate'
 
-/** Everything TTT stores, as one JSON file: a full backup that another Mac can import. */
+/**
+ * Everything TTT stores, as one JSON file: a full backup that another Mac can import.
+ *
+ * Format 1, all versions so far. `settings` holds what the version that wrote it had; import
+ * keeps what it knows and upgrades older shapes. Before 0.5.0 the monthly hours were one total
+ * (`monthlyHoursMin`) or a map per project (`monthlyHoursByProject` + `projectMonthlyMin`); from
+ * 0.5.0 they are `projectHours`, a history per project. Import keeps the old keys so the same
+ * upgrade as at startup turns them into `projectHours` (settings.upgradeMonthlyHours). The
+ * number only changes when an older TTT could not read a new file correctly.
+ */
 export interface DataDump {
   app: 'TTT'
   format: 1
@@ -18,10 +28,26 @@ export interface DataDump {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
-const DATE = /^\d{4}-\d{2}-\d{2}$/
+const isId = (v: unknown): v is number => isInt(v) && v > 0
+/** How many problems an import error names before "and N more". */
+const SHOW_PROBLEMS = 3
 
-/** Parses and checks a dump; throws with a readable reason when it is not one. */
-export function parseDump(text: string): DataDump {
+/** A checked dump, plus what import changed on the way that the user should hear about. */
+export interface CheckedDump {
+  dump: DataDump
+  /** E.g. a running session that was ended at the export time. */
+  notes: string[]
+}
+
+/**
+ * Parses and checks a dump with the rules TTT applies to its own data: sessions end after they
+ * start, last at most 24 hours, do not overlap or lie in the future, start no earlier than 2000;
+ * at most one runs; days are real dates with a known kind and 0–24 h. A session still running
+ * when the file was exported ends at the export time (it was tracked until then), unless that
+ * would make it longer than 24 hours. Throws one readable error naming the first problems, so a
+ * file imports whole or not at all.
+ */
+export function checkDump(text: string, now = Date.now()): CheckedDump {
   let v: unknown
   try {
     v = JSON.parse(text)
@@ -30,61 +56,125 @@ export function parseDump(text: string): DataDump {
   }
   if (!isObj(v) || v.app !== 'TTT') throw new Error('This is not a TTT data export')
   if (v.format !== 1) throw new Error(`Unknown export format ${String(v.format)}; update TTT and try again`)
-  const fail = (what: string): never => {
-    throw new Error(`The export has a broken ${what}`)
-  }
-  if (!Array.isArray(v.projects)) fail('project list')
-  const projects: Project[] = (v.projects as unknown[]).map((p) => {
-    if (!isObj(p) || !isInt(p.id) || typeof p.name !== 'string') return fail('project')
-    return {
+  const problems: string[] = []
+  const notes: string[] = []
+  const exportedAt = isInt(v.exportedAt) && v.exportedAt > 0 ? v.exportedAt : 0
+
+  if (!Array.isArray(v.projects)) problems.push('the project list is missing')
+  const projects: Project[] = []
+  for (const [i, p] of (Array.isArray(v.projects) ? v.projects : []).entries()) {
+    if (!isObj(p) || !isId(p.id) || typeof p.name !== 'string') {
+      problems.push(`project ${i + 1} is broken`)
+      continue
+    }
+    if (projects.some((x) => x.id === p.id)) problems.push(`project id ${p.id} appears twice`)
+    projects.push({
       id: p.id,
-      name: p.name,
+      name: p.name.trim() || 'Untitled',
       color: (PROJECT_COLORS as readonly unknown[]).includes(p.color) ? (p.color as Project['color']) : 'brass',
       archived: !!p.archived
-    }
-  })
+    })
+  }
   const ids = new Set(projects.map((p) => p.id))
-  if (!Array.isArray(v.sessions)) fail('session list')
-  const sessions: Session[] = (v.sessions as unknown[]).map((s) => {
-    if (!isObj(s) || !isInt(s.id) || !isInt(s.startTs) || !(s.endTs === null || isInt(s.endTs))) return fail('session')
-    if (s.endTs !== null && (s.endTs as number) < (s.startTs as number)) return fail('session (ends before it starts)')
-    const pid = isInt(s.projectId) && ids.has(s.projectId) ? s.projectId : null
-    return {
+
+  if (!Array.isArray(v.sessions)) problems.push('the session list is missing')
+  const sessions: Session[] = []
+  const inRange = (ts: unknown): ts is number => isInt(ts) && ts >= EARLIEST_TS && ts <= now + SLACK_MS
+  if (Array.isArray(v.sessions) && v.sessions.filter((s) => isObj(s) && s.endTs === null).length > 1) problems.push('more than one session is running')
+  for (const [i, s] of (Array.isArray(v.sessions) ? v.sessions : []).entries()) {
+    const label = isObj(s) && isId(s.id) ? `session ${s.id}` : `session ${i + 1}`
+    if (!isObj(s) || !isId(s.id) || !(s.endTs === null || isInt(s.endTs)) || !isInt(s.startTs)) {
+      problems.push(`${label} is broken`)
+      continue
+    }
+    if (!inRange(s.startTs) || (s.endTs !== null && !inRange(s.endTs))) {
+      problems.push(`${label} has a time before 2000 or in the future`)
+      continue
+    }
+    let endTs = s.endTs as number | null
+    if (endTs === null) {
+      if (exportedAt > s.startTs && exportedAt - s.startTs <= MAX_SESSION_MS) {
+        endTs = Math.min(exportedAt, now)
+        notes.push(`The session that was running when the file was exported ends at the export time, ${new Date(endTs).toLocaleString()}.`)
+      } else {
+        const why = !exportedAt
+          ? 'the file has no export time'
+          : exportedAt <= s.startTs
+            ? 'it starts after the export time'
+            : 'it was running for more than 24 hours at the export'
+        problems.push(`${label} is still running and ${why}`)
+        continue
+      }
+    }
+    if (sessions.some((x) => x.id === s.id)) problems.push(`${label} appears twice`)
+    const problem = sessionProblem({ startTs: s.startTs, endTs }, [], now)
+    if (problem) problems.push(`${label}: ${problem.toLowerCase()}`)
+    sessions.push({
       id: s.id,
       startTs: s.startTs,
-      endTs: s.endTs as number | null,
+      endTs,
       source: s.source === 'wifi' ? 'wifi' : 'manual',
       note: typeof s.note === 'string' ? s.note : '',
-      projectId: pid
-    }
-  })
-  if (sessions.filter((s) => s.endTs === null).length > 1) fail('session list (more than one running)')
+      projectId: isInt(s.projectId) && ids.has(s.projectId) ? s.projectId : null
+    })
+  }
+  // Overlaps, in start order: each session against the latest end so far.
+  let last: Session | null = null
+  for (const s of [...sessions].sort((a, b) => a.startTs - b.startTs || a.id - b.id)) {
+    if (last && s.startTs < (last.endTs as number)) problems.push(`session ${s.id} overlaps session ${last.id}`)
+    if (!last || (s.endTs as number) > (last.endTs as number)) last = s
+  }
+
   const schedule =
-    Array.isArray(v.schedule) && v.schedule.length === 7 && v.schedule.every((n) => isInt(n) && n >= 0 && n <= 1440)
-      ? (v.schedule as Schedule)
-      : fail('schedule')
-  if (!Array.isArray(v.overrides)) fail('day list')
-  const overrides: DayOverride[] = (v.overrides as unknown[]).map((o) => {
-    if (!isObj(o) || typeof o.date !== 'string' || !DATE.test(o.date)) return fail('day marker')
-    const kind = ['holiday', 'vacation', 'sick', 'custom'].includes(o.kind as string) ? (o.kind as DayOverride['kind']) : fail('day marker')
-    return { date: o.date, kind, expectedMinutes: isInt(o.expectedMinutes) ? o.expectedMinutes : null }
-  })
+    Array.isArray(v.schedule) && v.schedule.length === 7 && v.schedule.every((n) => isInt(n) && n >= 0 && n <= 1440) ? (v.schedule as Schedule) : null
+  if (!schedule) problems.push('the weekly schedule is broken')
+
+  if (!Array.isArray(v.overrides)) problems.push('the list of days off is missing')
+  const overrides: DayOverride[] = []
+  for (const [i, o] of (Array.isArray(v.overrides) ? v.overrides : []).entries()) {
+    const day = {
+      date: isObj(o) ? o.date : undefined,
+      kind: isObj(o) ? o.kind : undefined,
+      expectedMinutes: isObj(o) ? (o.expectedMinutes ?? null) : undefined
+    }
+    const problem = isObj(o) ? overrideProblem(day) : 'it is broken'
+    const label = isObj(o) && typeof o.date === 'string' ? `day ${o.date.slice(0, 20)}` : `day ${i + 1}`
+    if (problem) problems.push(`${label}: ${problem.toLowerCase()}`)
+    else if (overrides.some((x) => x.date === day.date)) problems.push(`${label} appears twice`)
+    else overrides.push(day as DayOverride)
+  }
+
+  if (problems.length) {
+    const more = problems.length > SHOW_PROBLEMS ? `, and ${problems.length - SHOW_PROBLEMS} more` : ''
+    throw new Error(`This export cannot be imported: ${problems.slice(0, SHOW_PROBLEMS).join('; ')}${more}. Nothing was changed.`)
+  }
   return {
-    app: 'TTT',
-    format: 1,
-    exportedAt: isInt(v.exportedAt) ? v.exportedAt : 0,
-    version: typeof v.version === 'string' ? v.version : '',
-    sessions,
-    projects,
-    schedule,
-    overrides,
-    settings: isObj(v.settings) ? (v.settings as Partial<Settings>) : {}
+    dump: {
+      app: 'TTT',
+      format: 1,
+      exportedAt,
+      version: typeof v.version === 'string' ? v.version : '',
+      sessions,
+      projects,
+      schedule: schedule!,
+      overrides,
+      settings: isObj(v.settings) ? (v.settings as Partial<Settings>) : {}
+    },
+    notes
   }
 }
 
-/** One CSV field, quoted when needed (RFC 4180). */
+/** Parses and checks a dump; throws with a readable reason when it is not one (see checkDump). */
+export function parseDump(text: string, now = Date.now()): DataDump {
+  return checkDump(text, now).dump
+}
+
+/**
+ * One CSV field, quoted when needed (RFC 4180). Text starting with = + - @ (or a tab or carriage
+ * return) gets a leading apostrophe, so a spreadsheet shows it instead of running it as a formula.
+ */
 const csv = (v: string | number): string => {
-  const s = String(v)
+  const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v)
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 const row = (cells: (string | number)[]): string => cells.map(csv).join(',')
@@ -130,10 +220,27 @@ const icsDate = (ts: number): string =>
 const icsText = (s: string): string =>
   s
     .replace(/\\/g, '\\\\')
-    .replace(/\n/g, '\\n')
+    .replace(/\r\n?|\n/g, '\\n')
     .replace(/[,;]/g, (c) => `\\${c}`)
 
-/** The month's sessions as calendar events (.ics), e.g. to see them next to meetings. */
+/** Folds a content line at 75 octets (RFC 5545 3.1), never inside a UTF-8 character. */
+export function icsFold(line: string): string {
+  const enc = new TextEncoder()
+  const out: string[] = []
+  let cur = ''
+  let size = 0
+  for (const ch of line) {
+    const n = enc.encode(ch).length
+    // Continuation lines start with a space, which counts toward their 75.
+    if (size + n > 75) (out.push(cur), (cur = ' '), (size = 1))
+    cur += ch
+    size += n
+  }
+  out.push(cur)
+  return out.join('\r\n')
+}
+
+/** The month's sessions as calendar events (.ics), e.g. to see them next to meetings. One event per session and day. */
 export function reportIcs(r: MonthReport): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TTT//Time Tracking Tool//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsText(`TTT ${r.title}`)}`]
   for (const d of r.days)
@@ -141,7 +248,7 @@ export function reportIcs(r: MonthReport): string {
       if (s.running) continue
       lines.push(
         'BEGIN:VEVENT',
-        `UID:ttt-${s.startTs}-${s.endTs}@ttt.local`,
+        `UID:ttt-${s.sessionId}-${d.date}@ttt.local`,
         `DTSTAMP:${icsDate(r.generatedAt)}`,
         `DTSTART:${icsDate(s.startTs)}`,
         `DTEND:${icsDate(s.endTs)}`,
@@ -152,5 +259,5 @@ export function reportIcs(r: MonthReport): string {
       )
     }
   lines.push('END:VCALENDAR')
-  return lines.join('\r\n') + '\r\n'
+  return lines.map(icsFold).join('\r\n') + '\r\n'
 }

@@ -1,5 +1,5 @@
 import type { DayOverride, Schedule, Session, Settings } from './types'
-import { union, type Interval } from './intervals'
+import { exclusiveParts, union, type Interval } from './intervals'
 import { breakDeduction, checkBreaks } from './breaks'
 
 /** What decides how a day's time counts. */
@@ -172,38 +172,40 @@ function apportion(total: number, weights: number[]): number[] {
  * their meaning: credited ones count as their share, others expect nothing, and a custom day
  * expects exactly its own minutes. With no workdays in the schedule, every calendar day carries
  * the same share. `monthlyMin` is the monthly hours, or a function giving them per 'YYYY-MM'
- * when they change over time; a plain 0 = the schedule as is (no monthly hours set yet).
+ * when they change over time (see monthlyHoursFor). A plain 0, or null from the function for a
+ * month, = the schedule as is (no monthly hours set yet in that month).
  * `overrides` must include the dates asked about.
  */
 export function makeTargets(o: {
   schedule: Schedule
   overrides: DayOverride[]
   settings: Pick<Settings, 'creditKinds'>
-  monthlyMin: number | ((month: string) => number)
+  monthlyMin: number | ((month: string) => number | null)
 }): Targets {
   const monthly = o.monthlyMin
-  const forMonth = (month: string): number => (typeof monthly === 'number' ? monthly : monthly(month))
+  const forMonth = (month: string): number | null => (typeof monthly === 'number' ? monthly : monthly(month))
   const ov = new Map(o.overrides.map((x) => [x.date, x]))
   const plainWeek = o.schedule.reduce((a, b) => a + b, 0)
-  const months = new Map<string, number[]>()
+  /** Per month: each day's share of the monthly hours, or null when the schedule applies as is. */
+  const months = new Map<string, number[] | null>()
   /** Each day's share of the month, from the plain schedule (days off do not move hours around). */
-  const share = (date: string): number => {
+  const shares = (date: string): number[] | null => {
     const key = date.slice(0, 7)
-    let shares = months.get(key)
-    if (!shares) {
-      const n = daysInMonth(date)
-      const weights = Array.from({ length: n }, (_, i) => (plainWeek > 0 ? (o.schedule[weekdayIndex(`${key}-${pad(i + 1)}`)] ?? 0) : 1))
-      shares = apportion(forMonth(key), weights)
-      months.set(key, shares)
-    }
-    return shares[Number(date.slice(8)) - 1] ?? 0
+    if (months.has(key)) return months.get(key)!
+    const total = monthly === 0 ? null : forMonth(key)
+    const n = daysInMonth(date)
+    const weights = Array.from({ length: n }, (_, i) => (plainWeek > 0 ? (o.schedule[weekdayIndex(`${key}-${pad(i + 1)}`)] ?? 0) : 1))
+    const out = total === null ? null : apportion(total, weights)
+    months.set(key, out)
+    return out
   }
   return (date) => {
     const x = ov.get(date)
     const t = scheduledMinutesForDay(date, o.schedule, x, o.settings)
+    const month = shares(date)
     // A custom day expects exactly what was entered for it.
-    if (monthly === 0 || x?.expectedMinutes != null) return t
-    return { expectedMin: !x || t.credited ? share(date) : 0, credited: t.credited }
+    if (month === null || x?.expectedMinutes != null) return t
+    return { expectedMin: !x || t.credited ? (month[Number(date.slice(8)) - 1] ?? 0) : 0, credited: t.credited }
   }
 }
 
@@ -217,19 +219,13 @@ function rangeDays(range: Range): number | null {
   return { '7d': 7, '30d': 30, '90d': 90, '1y': 365, all: null }[range]
 }
 
-export function rangeStats(
-  range: Range,
-  sessions: Session[],
-  targets: Targets,
-  settings: CountSettings,
-  now: number,
-  firstStartTs: number | null
-): RangeStats {
+export function rangeStats(range: Range, sessions: Session[], targets: Targets, settings: CountSettings, now: number, firstStartTs: number | null): RangeStats {
   const today = dateKey(now)
   const n = rangeDays(range)
   let from: string
   if (n !== null) from = addDays(today, -(n - 1))
-  else if (firstStartTs == null) from = addDays(today, 1) // empty
+  else if (firstStartTs == null)
+    from = addDays(today, 1) // empty
   else from = dateKey(firstStartTs)
 
   const worked = workedMinutesByDay(sessions, now, settings)
@@ -296,13 +292,17 @@ export interface ProjectTotal {
   minutes: number
 }
 
-/** Minutes per project inside [fromTs, toTs), clipping sessions at the edges. Sorted by minutes, descending. */
+/**
+ * Minutes per project inside [fromTs, toTs), clipping sessions at the edges. Time covered by two
+ * overlapping sessions counts once, for the one that started first, so the totals add up to the
+ * time worked. Sorted by minutes, descending.
+ */
 export function projectTotals(sessions: Session[], fromTs: number, toTs: number, now: number): ProjectTotal[] {
   const acc = new Map<number | null, number>()
-  for (const s of sessions) {
-    const a = Math.max(s.startTs, fromTs)
-    const b = Math.min(s.endTs ?? now, toTs)
-    if (b > a) acc.set(s.projectId, (acc.get(s.projectId) ?? 0) + (b - a) / 60000)
-  }
+  const parts = [...sessions]
+    .sort((x, y) => x.startTs - y.startTs)
+    .map((s) => ({ a: Math.max(s.startTs, fromTs), b: Math.min(s.endTs ?? now, toTs), projectId: s.projectId }))
+    .filter((x) => x.b > x.a)
+  for (const { item, ms } of exclusiveParts(parts)) if (ms > 0) acc.set(item.projectId, (acc.get(item.projectId) ?? 0) + ms / 60000)
   return [...acc.entries()].map(([projectId, minutes]) => ({ projectId, minutes })).sort((x, y) => y.minutes - x.minutes)
 }

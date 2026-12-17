@@ -1,4 +1,18 @@
-import type { BackupInfo, CurrentNetwork, DayOverride, LocationFix, LocationStatus, UpdateState, Project, ProjectColor, Schedule, Session, SessionSource, Settings } from './types'
+import type {
+  BackupInfo,
+  CurrentNetwork,
+  ImportResult,
+  DayOverride,
+  LocationFix,
+  LocationStatus,
+  UpdateState,
+  Project,
+  ProjectColor,
+  Schedule,
+  Session,
+  SessionSource,
+  Settings
+} from './types'
 import type { DayTarget, ProjectTotal, Range, RangeStats } from './time'
 import type { MonthHours, MonthTotal } from './hours'
 import type { ChangelogEntry } from './changelog'
@@ -99,8 +113,8 @@ export interface IpcContract {
   'data:exportJson': [[], string | null]
   /** Every session as CSV. */
   'data:exportCsv': [[], string | null]
-  /** Replaces all data with a JSON export after confirming; false when cancelled. */
-  'data:import': [[], boolean]
+  /** Replaces all data with a JSON export after confirming; false when cancelled. rejectedSettings lists settings that were not valid. */
+  'data:import': [[], false | ImportResult]
   'data:backups': [[], BackupInfo]
   'data:backupNow': [[], string]
   'data:openBackups': [[], void]
@@ -130,18 +144,68 @@ export type Api = {
   [C in Channel]: (...args: IpcContract[C][0]) => Promise<IpcContract[C][1]>
 }
 export const CHANNELS: Channel[] = [
-  'app:ping', 'app:version', 'app:changelog', 'app:diagnostics', 'app:revealLog',
-  'sessions:current', 'sessions:start', 'sessions:stop', 'sessions:stopAt', 'sessions:plannedStop', 'sessions:cancelPlannedStop', 'sessions:list',
-  'sessions:add', 'sessions:update', 'sessions:remove', 'sessions:suggest',
-  'schedule:get', 'schedule:set',
-  'overrides:list', 'overrides:set', 'overrides:remove',
-  'projects:list', 'projects:add', 'projects:update', 'projects:remove', 'projects:usage',
-  'wifi:current', 'wifi:locationStatus', 'wifi:requestLocation', 'wifi:openLocationSettings', 'wifi:location',
-  'export:pdf', 'export:copyText', 'export:openWhatsapp', 'export:csv', 'export:ics', 'export:openLast', 'export:revealLast', 'export:shareLast',
-  'update:state', 'update:check', 'update:download', 'update:install', 'update:skip', 'update:dismiss', 'update:openRelease',
-  'data:exportJson', 'data:exportCsv', 'data:import', 'data:backups', 'data:backupNow', 'data:openBackups', 'data:restore',
-  'settings:get', 'settings:set',
-  'stats:range', 'stats:balance', 'stats:projects', 'stats:month', 'stats:months', 'stats:missing', 'stats:targets'
+  'app:ping',
+  'app:version',
+  'app:changelog',
+  'app:diagnostics',
+  'app:revealLog',
+  'sessions:current',
+  'sessions:start',
+  'sessions:stop',
+  'sessions:stopAt',
+  'sessions:plannedStop',
+  'sessions:cancelPlannedStop',
+  'sessions:list',
+  'sessions:add',
+  'sessions:update',
+  'sessions:remove',
+  'sessions:suggest',
+  'schedule:get',
+  'schedule:set',
+  'overrides:list',
+  'overrides:set',
+  'overrides:remove',
+  'projects:list',
+  'projects:add',
+  'projects:update',
+  'projects:remove',
+  'projects:usage',
+  'wifi:current',
+  'wifi:locationStatus',
+  'wifi:requestLocation',
+  'wifi:openLocationSettings',
+  'wifi:location',
+  'export:pdf',
+  'export:copyText',
+  'export:openWhatsapp',
+  'export:csv',
+  'export:ics',
+  'export:openLast',
+  'export:revealLast',
+  'export:shareLast',
+  'update:state',
+  'update:check',
+  'update:download',
+  'update:install',
+  'update:skip',
+  'update:dismiss',
+  'update:openRelease',
+  'data:exportJson',
+  'data:exportCsv',
+  'data:import',
+  'data:backups',
+  'data:backupNow',
+  'data:openBackups',
+  'data:restore',
+  'settings:get',
+  'settings:set',
+  'stats:range',
+  'stats:balance',
+  'stats:projects',
+  'stats:month',
+  'stats:months',
+  'stats:missing',
+  'stats:targets'
 ]
 
 /** Push events main → renderer. */

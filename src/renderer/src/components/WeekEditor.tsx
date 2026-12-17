@@ -3,9 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Segmented, cx } from './ui'
 import type { Schedule } from '../../../shared/types'
 import { formatDurationLong } from '../../../shared/format'
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+import { WEEKDAYS, WEEKDAYS_SHORT } from '../lib/dates'
 const MAX_DAY = 12 * 60
 const PRESETS: { label: string; days: Schedule }[] = [
   { label: '8h, Mon to Fri', days: [480, 480, 480, 480, 480, 0, 0] },
@@ -35,7 +33,7 @@ function DayBar({ index, value, onChange, height }: { index: number; value: numb
         ref={ref}
         role="slider"
         tabIndex={0}
-        aria-label={`${DAY_NAMES[index]} hours`}
+        aria-label={`${WEEKDAYS[index]} hours`}
         aria-valuemin={0}
         aria-valuemax={MAX_DAY}
         aria-valuenow={value}
@@ -64,7 +62,7 @@ function DayBar({ index, value, onChange, height }: { index: number; value: numb
           style={{ height: `${(value / MAX_DAY) * 100}%` }}
         />
       </div>
-      <span className="text-xs font-medium">{DAYS[index]}</span>
+      <span className="text-xs font-medium">{WEEKDAYS_SHORT[index]}</span>
       <span className={cx('tnum -mt-1.5 text-xs', value ? 'text-muted' : 'text-faint')}>{value ? hm(value) : 'Off'}</span>
     </div>
   )
