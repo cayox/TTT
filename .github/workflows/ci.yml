@@ -147,7 +147,7 @@ jobs:
         run: node build/release-notes.mjs "${GITHUB_REF_NAME#v}" > release-notes.md
 
       - name: Publish release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           body_path: release-notes.md
           # v1.0.0-beta.1 and similar are pre-releases.
