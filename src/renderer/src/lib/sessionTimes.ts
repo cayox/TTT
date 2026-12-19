@@ -40,6 +40,16 @@ export function clockOutTs(hhmm: string, startTs: number, now: number): number {
 }
 
 /**
+ * The clock-out button for a time read by clockOutTs: it always names the time the session will
+ * end at, also one already past (that ends it right away, but at that time, not now).
+ */
+export function clockOutLabel(at: number, now: number): string {
+  if (Number.isNaN(at)) return 'Clock out'
+  const day = dateKey(at) === dateKey(now) ? '' : at > now ? 'tomorrow ' : 'yesterday '
+  return `Clock out ${day}at ${formatClock(at)}`
+}
+
+/**
  * Why these times cannot be saved, and which side gets the red border; undefined when they are fine.
  * The rules are the shared ones the main process enforces (overlaps are left to it: the editor
  * does not see the other sessions).

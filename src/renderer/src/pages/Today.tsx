@@ -4,7 +4,7 @@ import { CalendarX, Hourglass, House, Pause, PencilSimple, Play, Plus, Trash } f
 import { Badge, Button, IconButton, Page, ProgressRing, ProjectDot, ProjectSelect, Stat, TimeField, cx, projectColor } from '../components/ui'
 import { useNow, useTracker } from '../lib/tracker'
 import { isTyping, modalOpen } from '../lib/keys'
-import { clockOutTs } from '../lib/sessionTimes'
+import { clockOutLabel, clockOutTs } from '../lib/sessionTimes'
 import { dayLong, dayMonth, dayShort, monthName as monthNameOf, weekdayShort, WEEKDAYS_SHORT } from '../lib/dates'
 import { SessionEditor } from '../components/SessionEditor'
 import { errorText, useToast } from '../lib/toast'
@@ -371,11 +371,10 @@ function ClockOut({ startTs }: { startTs: number }) {
     )
   }
 
-  // A time before the session started means tomorrow (a night shift); NaN when it cannot be either.
+  // A time before the session started means tomorrow (a night shift), one too far ahead just after
+  // midnight yesterday evening; NaN when it cannot be any of them.
   const at = clockOutTs(draft, startTs, now)
   const tooEarly = Number.isNaN(at)
-  const past = at <= now
-  const tomorrow = !tooEarly && dateKey(at) !== dateKey(now)
   return (
     <form
       className="flex items-center gap-2"
@@ -390,7 +389,7 @@ function ClockOut({ startTs }: { startTs: number }) {
         <TimeField ariaLabel="Clock-out time" value={draft} onChange={setDraft} step={step} invalid={tooEarly} />
       </div>
       <Button type="submit" variant="primary" size="sm" disabled={tooEarly} title={tooEarly ? 'A session cannot run longer than 24 hours' : undefined}>
-        {past ? 'Clock out now' : `Clock out ${tomorrow ? 'tomorrow ' : ''}at ${draft}`}
+        {clockOutLabel(at, now)}
       </Button>
       <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
         Cancel

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockOutTs, draftProblem, fieldTs, tsFor } from './sessionTimes'
+import { clockOutLabel, clockOutTs, draftProblem, fieldTs, tsFor } from './sessionTimes'
 
 const at = (d: number, h: number, m = 0): number => new Date(2026, 8, d, h, m).getTime()
 
@@ -56,6 +56,17 @@ describe('clockOutTs', () => {
     expect(clockOutTs('08:00', at(17, 9), at(17, 12))).toBe(at(18, 8))
     expect(clockOutTs('09:00', at(17, 9), at(17, 12))).toBe(at(18, 9))
     expect(clockOutTs('', at(17, 9), at(17, 12))).toBeNaN()
+  })
+})
+
+describe('clockOutLabel', () => {
+  it('names the time the session ends at, also one already past', () => {
+    // Was "Clock out now", while the session ended at 11:00.
+    expect(clockOutLabel(at(17, 11), at(17, 12))).toBe('Clock out at 11:00')
+    expect(clockOutLabel(at(17, 17), at(17, 12))).toBe('Clock out at 17:00')
+    expect(clockOutLabel(at(18, 6), at(17, 23))).toBe('Clock out tomorrow at 06:00')
+    expect(clockOutLabel(at(16, 23), at(17, 0, 30))).toBe('Clock out yesterday at 23:00')
+    expect(clockOutLabel(NaN, at(17, 12))).toBe('Clock out')
   })
 })
 
