@@ -374,7 +374,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
                     <RadiusSelect
                       ariaLabel={`Radius around ${p.name}`}
                       value={p.radius}
-                      onChange={(r) => patch({ workPlaces: settings.workPlaces.map((x) => (x.name === p.name ? { ...x, radius: r } : x)) })}
+                      onChange={async (r) => patch({ workPlaces: settings.workPlaces.map((x) => (x.name === p.name ? { ...x, radius: r } : x)) })}
                     />
                     <span className="text-xs text-faint">tracks to</span>
                     <ProjectSelect
@@ -418,7 +418,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
             <NumberField
               ariaLabel="Grace period in minutes"
               value={settings.graceMinutes}
-              onChange={(v) => patch({ graceMinutes: v })}
+              onChange={async (v) => patch({ graceMinutes: v })}
               min={0}
               max={120}
               step={1}
@@ -444,7 +444,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
             size="sm"
             label="Ask about time away after"
             value={String(settings.idleMinutes)}
-            onChange={(v) => patch({ idleMinutes: Number(v) })}
+            onChange={async (v) => patch({ idleMinutes: Number(v) })}
             options={[0, 10, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? 'Never' : `${n} min` }))}
           />
         </Row>
@@ -460,7 +460,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
             size="sm"
             label="Treat sessions as forgotten after"
             value={String(settings.maxSessionHours)}
-            onChange={(v) => patch({ maxSessionHours: Number(v) })}
+            onChange={async (v) => patch({ maxSessionHours: Number(v) })}
             options={[0, 10, 12, 14].map((n) => ({ value: String(n), label: n === 0 ? 'Never' : `${n} h` }))}
           />
         </Row>

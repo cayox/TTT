@@ -277,7 +277,7 @@ describe('restore', () => {
     expect(electron.dialog.showMessageBox).not.toHaveBeenCalled()
     expect(a.db.open).toBe(true)
     expect(a.r.sessions.list(0, Number.MAX_SAFE_INTEGER)).toHaveLength(3)
-    expect(existsSync(a.dbFile + '.restoring')).toBe(false)
+    expect(existsSync(`${a.dbFile}.restoring`)).toBe(false)
   })
   it('does nothing when cancelled', async () => {
     const a = setup('a')

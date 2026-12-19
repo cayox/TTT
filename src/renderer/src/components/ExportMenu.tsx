@@ -54,7 +54,10 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
   const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Escape') return (e.preventDefault(), e.stopPropagation(), close(true))
     // Tab closes the menu; focus then moves on from the button as if the menu had not been there.
-    if (e.key === 'Tab') return close(true)
+    if (e.key === 'Tab') {
+      close(true)
+      return
+    }
     const list = items()
     const to = nextIndex(e.key, list.indexOf(document.activeElement as HTMLElement), list.length, 'vertical')
     if (to === null) return
@@ -82,7 +85,7 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
     }
   }
 
-  const pdf = (): Promise<void> =>
+  const pdf = async (): Promise<void> =>
     act(async () => {
       const path = await window.api['export:pdf'](year, month)
       if (!path) return
@@ -107,15 +110,15 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
       ]
     })
   }
-  const csv = (): Promise<void> => act(async () => saved('Sessions saved as CSV', await window.api['export:csv'](year, month)))
-  const csvDaily = (): Promise<void> => act(async () => saved('Days saved as CSV', await window.api['export:csvDaily'](year, month)))
-  const ics = (): Promise<void> => act(async () => saved('Calendar file saved', await window.api['export:ics'](year, month)))
-  const copy = (): Promise<void> =>
+  const csv = async (): Promise<void> => act(async () => saved('Sessions saved as CSV', await window.api['export:csv'](year, month)))
+  const csvDaily = async (): Promise<void> => act(async () => saved('Days saved as CSV', await window.api['export:csvDaily'](year, month)))
+  const ics = async (): Promise<void> => act(async () => saved('Calendar file saved', await window.api['export:ics'](year, month)))
+  const copy = async (): Promise<void> =>
     act(async () => {
       await window.api['export:copyText'](year, month)
       toast.success('Copied for WhatsApp', { id: 'export', description: `${label} summary. Paste it into any chat.` })
     })
-  const whatsapp = (): Promise<void> =>
+  const whatsapp = async (): Promise<void> =>
     act(async () => {
       if (await window.api['export:openWhatsapp'](year, month)) return
       toast.warning('WhatsApp is not installed', {

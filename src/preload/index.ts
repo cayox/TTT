@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { CHANNELS, EVENT_DATA_REPLACED, EVENT_NAVIGATE, EVENT_PROJECTS_CHANGED, EVENT_SESSIONS_CHANGED, EVENT_UPDATE_CHANGED, type Api } from '@shared/ipc'
 import type { UpdateState } from '@shared/types'
 
-const api = Object.fromEntries(CHANNELS.map((ch) => [ch, (...args: unknown[]) => ipcRenderer.invoke(ch, ...args)])) as unknown as Api
+const api = Object.fromEntries(CHANNELS.map((ch) => [ch, async (...args: unknown[]) => ipcRenderer.invoke(ch, ...args)])) as unknown as Api
 
 contextBridge.exposeInMainWorld('api', api)
 

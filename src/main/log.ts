@@ -14,12 +14,12 @@ function write(level: string, args: unknown[]): void {
   if (ring.length > RING) ring.shift()
   if (!file) return
   try {
-    if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) > MAX_BYTES) renameSync(file, file + '.1')
+    if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) > MAX_BYTES) renameSync(file, `${file}.1`)
   } catch {
     /* ignore */
   }
   try {
-    appendFileSync(file, line + '\n')
+    appendFileSync(file, `${line}\n`)
   } catch {
     /* disk full or gone: the ring still has it */
   }

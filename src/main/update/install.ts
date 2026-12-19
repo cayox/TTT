@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { swapScript } from './script'
 import { updateLogFile, updateResultFile } from './outcome'
 
-function run(cmd: string, args: string[], timeout = 120000): Promise<string> {
+async function run(cmd: string, args: string[], timeout = 120000): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout, maxBuffer: 4 << 20 }, (err, stdout, stderr) =>
       err ? reject(new Error(String(stderr || err.message).trim())) : resolve(String(stdout))

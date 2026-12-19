@@ -169,7 +169,7 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
   const add = (): void => {
     const n = name.trim()
     if (!n) return
-    const routerId = connected ? (net as CurrentNetwork).routerId : null
+    const routerId = connected ? net.routerId : null
     patch({
       workSsids: settings.workSsids.includes(n) ? settings.workSsids : [...settings.workSsids, n],
       ...(routerId ? { networkRouters: { ...settings.networkRouters, [n]: routerId } } : {})
@@ -200,9 +200,9 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
             {net === 'loading' ? (
               <span className="text-muted">Looking for your network…</span>
             ) : connected ? (
-              net!.ssid ? (
+              net.ssid ? (
                 <span>
-                  You are on <span className="font-medium">{net!.ssid}</span>
+                  You are on <span className="font-medium">{net.ssid}</span>
                 </span>
               ) : loc === 'notDetermined' ? (
                 <span className="flex flex-wrap items-center gap-2 text-muted">

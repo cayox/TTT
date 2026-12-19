@@ -95,7 +95,7 @@ else {
     if (process.platform !== 'darwin') app.quit()
   })
 
-  app.whenReady().then(() =>
+  app.whenReady().then(async () =>
     guardStartup(start, {
       log: (e) => {
         // A failure before the log existed (or creating it) goes to a log in the temp folder instead.
@@ -178,8 +178,12 @@ async function start(): Promise<void> {
       defaultId: 1,
       cancelId: 1
     })
-    if (response === 0) return restoreAndRelaunch(latest.path)
-    return app.quit()
+    if (response === 0) {
+      restoreAndRelaunch(latest.path)
+      return
+    }
+    app.quit()
+    return
   }
   openedDb = db
 
@@ -203,7 +207,8 @@ async function start(): Promise<void> {
     if (choice === 'quit') return (db.close(), app.quit())
     if (choice === 'restore' && latest) {
       db.close()
-      return restoreAndRelaunch(latest.path)
+      restoreAndRelaunch(latest.path)
+      return
     }
   }
 
@@ -239,7 +244,7 @@ async function start(): Promise<void> {
   // Auto-tracking by work network or work place: sessions started here go to its project.
   const watcher = createWifiWatcher({
     getNetwork: getCurrentNetwork,
-    getLocation: () => recentFix(),
+    getLocation: async () => recentFix(),
     getSettings: () => r.settings.get(),
     now: Date.now,
     isRunning: () => !!r.sessions.current(),
@@ -331,7 +336,10 @@ async function start(): Promise<void> {
     clearTimers()
     const at = meta.get('plannedStop')
     if (at === null) return
-    if (!r.sessions.current()) return clearPlannedStop()
+    if (!r.sessions.current()) {
+      clearPlannedStop()
+      return
+    }
     const fire = (): void => {
       if (r.sessions.current()) {
         console.info(`[auto] stop: planned clock-out at ${new Date(at).toISOString()}`)
@@ -342,7 +350,10 @@ async function start(): Promise<void> {
     }
     // setTimeout tops out around 24.8 days; a plan is never that far out, but re-check in steps anyway.
     const wait = at - Date.now()
-    if (wait <= 0) return fire()
+    if (wait <= 0) {
+      fire()
+      return
+    }
     stopTimer = setTimeout(() => (Date.now() >= at ? fire() : armPlannedStop()), Math.min(wait, 3600000))
     if (wait > WARN_BEFORE && wait - WARN_BEFORE <= 3600000)
       warnTimer = setTimeout(() => {
@@ -615,7 +626,10 @@ async function start(): Promise<void> {
   }
   const runUrl = (url: string): void => {
     const a = parseTttUrl(url)
-    if (!a) return console.warn('[url] ignored', url.slice(0, 200))
+    if (!a) {
+      console.warn('[url] ignored', url.slice(0, 200))
+      return
+    }
     console.info(`[url] ${a.kind}`)
     if (a.kind === 'start') {
       const want = a.project?.toLowerCase()
@@ -763,31 +777,31 @@ async function start(): Promise<void> {
         changed()
       }),
       'projects:usage': () => r.projects.usage(),
-      'wifi:current': () => getCurrentNetwork(),
-      'wifi:locationStatus': () => locationStatus(),
-      'wifi:requestLocation': () => requestLocation(),
+      'wifi:current': async () => getCurrentNetwork(),
+      'wifi:locationStatus': async () => locationStatus(),
+      'wifi:requestLocation': async () => requestLocation(),
       'wifi:openLocationSettings': () => openLocationSettings(),
-      'wifi:location': () => locate(),
-      'export:pdf': (y, m) => exporter.pdf(mainWin(), y, m),
+      'wifi:location': async () => locate(),
+      'export:pdf': async (y, m) => exporter.pdf(mainWin(), y, m),
       'export:copyText': (y, m) => exporter.copyText(y, m),
-      'export:openWhatsapp': (y, m) => exporter.openWhatsapp(y, m),
-      'export:csv': (y, m) => exporter.csv(mainWin(), y, m),
-      'export:csvDaily': (y, m) => exporter.csvDaily(mainWin(), y, m),
-      'export:ics': (y, m) => exporter.ics(mainWin(), y, m),
+      'export:openWhatsapp': async (y, m) => exporter.openWhatsapp(y, m),
+      'export:csv': async (y, m) => exporter.csv(mainWin(), y, m),
+      'export:csvDaily': async (y, m) => exporter.csvDaily(mainWin(), y, m),
+      'export:ics': async (y, m) => exporter.ics(mainWin(), y, m),
       'export:openLast': () => exporter.openLast(),
       'export:revealLast': () => exporter.revealLast(),
       'export:shareLast': () => exporter.shareLast(mainWin()),
-      'data:exportJson': () => data.exportJson(mainWin()),
-      'data:exportCsv': () => data.exportCsv(mainWin()),
-      'data:import': () => data.importJson(mainWin()),
+      'data:exportJson': async () => data.exportJson(mainWin()),
+      'data:exportCsv': async () => data.exportCsv(mainWin()),
+      'data:import': async () => data.importJson(mainWin()),
       'data:backups': () => data.info(),
       'data:backupNow': () => data.backupNow(),
       'data:openBackups': () => data.openFolder(),
-      'data:restore': (name) => data.restore(mainWin(), name),
+      'data:restore': async (name) => data.restore(mainWin(), name),
       'update:state': () => updater.state(),
-      'update:check': () => updater.check(true),
-      'update:download': () => updater.download(),
-      'update:install': () => updater.install(),
+      'update:check': async () => updater.check(true),
+      'update:download': async () => updater.download(),
+      'update:install': async () => updater.install(),
       'update:skip': (version) => updater.skip(version),
       'update:dismiss': () => updater.dismiss(),
       'update:openRelease': (version) => {
@@ -797,7 +811,7 @@ async function start(): Promise<void> {
       'settings:get': () => r.settings.get(),
       'settings:set': (p) => {
         // Validate first: a shortcut the settings would refuse must never be registered.
-        const { rejected } = cleanPatch(p as Record<string, unknown>)
+        const { rejected } = cleanPatch(p)
         if (rejected.length) throw new Error(`Invalid setting${rejected.length > 1 ? 's' : ''}: ${rejected.join(', ')}`)
         // Then claim the shortcut: when another app holds it, nothing is saved.
         const before = shortcut

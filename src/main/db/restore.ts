@@ -88,7 +88,7 @@ export function swapInRestore(staged: string, dbFile: string, now = Date.now()):
       copyFileSync(dbFile, kept)
     }
     // A -wal belongs to the old file: left in place, SQLite would replay it onto the restored one.
-    if (existsSync(dbFile + '-wal')) renameSync(dbFile + '-wal', kept + '-wal')
+    if (existsSync(`${dbFile}-wal`)) renameSync(`${dbFile}-wal`, `${kept}-wal`)
   }
   for (const x of SIDECARS) removeQuietly(dbFile + x)
   renameSync(staged, dbFile)

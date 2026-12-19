@@ -18,7 +18,7 @@ const RANGES: { value: Range; label: string }[] = [
 ]
 const GRAN = { day: 'Daily', week: 'Weekly', month: 'Monthly' }
 const hours = (v: number): string => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v * 10) / 10)}h`
-const tone = (m: number) => (m > 0 ? 'over' : m < 0 ? 'under' : 'neutral') as 'over' | 'under' | 'neutral'
+const tone = (m: number) => (m > 0 ? 'over' : m < 0 ? 'under' : 'neutral')
 
 interface StatsData {
   /** The range these numbers are for. */
@@ -244,7 +244,7 @@ function HoursCard({ months, contractMin }: { months: MonthTotal[]; contractMin:
               Met in <span className="font-medium text-fg">{hit}</span> of {done.length} {done.length === 1 ? 'month' : 'months'}
             </>
           ) : (
-            formatDuration(contractMin) + ' a month'
+            `${formatDuration(contractMin)} a month`
           )}
         </span>
       }

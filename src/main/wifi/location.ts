@@ -7,7 +7,7 @@ const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks
 
 const KNOWN: LocationStatus[] = ['granted', 'denied', 'restricted', 'notDetermined']
 
-const run = (cmd: string, args: string[]): Promise<void> =>
+const run = async (cmd: string, args: string[]): Promise<void> =>
   new Promise((resolve) => {
     execFile(cmd, args, { timeout: 10000 }, (err) => {
       if (err) console.warn(`location: ${cmd} failed`, err.message)
@@ -104,7 +104,7 @@ let lastTry = 0
 let inFlight: Promise<LocationFix | null> | null = null
 
 /** Location for the watcher: refreshed at most once a minute, last good fix kept through short gaps. */
-export function recentFix(now = Date.now()): Promise<LocationFix | null> {
+export async function recentFix(now = Date.now()): Promise<LocationFix | null> {
   const keep = (): LocationFix | null => (cached && now - cached.at < FIX_KEEP_MS ? cached.fix : null)
   if (now - lastTry < FIX_EVERY_MS) return Promise.resolve(keep())
   if (inFlight) return inFlight

@@ -63,7 +63,7 @@ const listOf =
 const MAX_DAYS = 400
 const sessionFields = { startTs: ts, endTs: nullable(ts), source, note: str(10000), projectId: nullable(id) }
 
-export const ARGS: { [C in Channel]: Check[] } = {
+export const ARGS: Record<Channel, Check[]> = {
   'app:ping': [],
   'app:version': [],
   'app:changelog': [],

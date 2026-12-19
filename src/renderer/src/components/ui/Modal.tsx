@@ -44,7 +44,10 @@ export function Modal({ open, title, description, onClose, footer, className, ch
   const trap = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== 'Tab' || !panel.current) return
     const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement)
-    if (!items.length) return e.preventDefault()
+    if (!items.length) {
+      e.preventDefault()
+      return
+    }
     const first = items[0]
     const last = items[items.length - 1]
     const at = document.activeElement

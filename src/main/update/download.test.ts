@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Electron's net.fetch outside Electron: Node's fetch behaves the same for these requests.
-vi.mock('electron', () => ({ net: { fetch: (...a: Parameters<typeof fetch>) => fetch(...a) } }))
+vi.mock('electron', () => ({ net: { fetch: async (...a: Parameters<typeof fetch>) => fetch(...a) } }))
 const { downloadAsset } = await import('./download')
 
 const BODY = Buffer.alloc(64 * 1024, 7)

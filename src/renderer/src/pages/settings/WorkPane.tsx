@@ -44,7 +44,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
     projects.map((p) => p.id)
   )
 
-  const toggleCredit = (k: DayKind, on: boolean) =>
+  const toggleCredit = async (k: DayKind, on: boolean) =>
     patch({ creditKinds: on ? [...new Set([...settings.creditKinds, k])] : settings.creditKinds.filter((x) => x !== k) })
 
   return (
@@ -54,7 +54,13 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
         description="Which days you work and how long, relative to each other. Each month your monthly hours are spread over the days this way, so the daily targets, the finish time on Today and the menu bar ring follow it. Drag the bars or use the arrow keys."
       >
         <div className="px-4 pb-4 pt-4">
-          <WeekEditor schedule={schedule} onChange={saveSchedule} weekStart={settings.weekStart} onWeekStart={(w) => patch({ weekStart: w })} height={128} />
+          <WeekEditor
+            schedule={schedule}
+            onChange={saveSchedule}
+            weekStart={settings.weekStart}
+            onWeekStart={async (w) => patch({ weekStart: w })}
+            height={128}
+          />
         </div>
       </Section>
 
@@ -67,7 +73,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
             key={p.id}
             project={p}
             changes={settings.projectHours[String(p.id)]}
-            onChange={(next) => patchHours((h) => ({ ...h, [String(p.id)]: next }))}
+            onChange={async (next) => patchHours((h) => ({ ...h, [String(p.id)]: next }))}
           />
         ))}
         <div className="flex items-center justify-between px-4 py-3">
@@ -96,7 +102,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
               ariaLabel="Carried over balance (hours:minutes)"
               value={Math.abs(settings.startingBalance)}
               max={9999 * 60}
-              onChange={(m) => patch({ startingBalance: (balanceDir === 'under' ? -1 : 1) * m })}
+              onChange={async (m) => patch({ startingBalance: (balanceDir === 'under' ? -1 : 1) * m })}
             />
           </div>
         </Row>
@@ -107,7 +113,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
           </p>
           <div className="mt-3 flex flex-col gap-3">
             {CREDIT.map((c) => (
-              <Toggle key={c.kind} checked={settings.creditKinds.includes(c.kind)} onChange={(v) => toggleCredit(c.kind, v)} label={c.label} />
+              <Toggle key={c.kind} checked={settings.creditKinds.includes(c.kind)} onChange={async (v) => toggleCredit(c.kind, v)} label={c.label} />
             ))}
           </div>
         </div>
@@ -118,7 +124,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
               ? 'These days count like days you mark as a holiday, and automatic tracking does not start on them. To work one as a normal day, mark it as Custom with your usual hours in History.'
               : 'Off: only the days you mark in History count as holidays. Pick your state to have its public holidays count on their own.'}
           </p>
-          <HolidayRegionPicker value={settings.holidayRegion} onChange={(v) => patch({ holidayRegion: v })} />
+          <HolidayRegionPicker value={settings.holidayRegion} onChange={async (v) => patch({ holidayRegion: v })} />
         </div>
       </Section>
 
@@ -129,7 +135,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
         <div className="px-4 py-3.5">
           <Toggle
             checked={settings.breakRules}
-            onChange={(v) => patch({ breakRules: v })}
+            onChange={async (v) => patch({ breakRules: v })}
             label="Watch the break rules"
             description="Reminds you when a break or the 10 h limit is near and when a day starts with less than 11 h of rest, plans the break into the finish time on Today, and flags days that miss the rules or have Sunday work in History and on timesheets."
           />
@@ -137,7 +143,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
         <div className="px-4 py-3.5">
           <Toggle
             checked={settings.deductBreaks}
-            onChange={(v) => patch({ deductBreaks: v })}
+            onChange={async (v) => patch({ deductBreaks: v })}
             label="Deduct missed breaks"
             description="Takes a missed break off the counted time, as most payroll systems do. 6 h 20 min without a break counts as 6 h. A night shift past midnight counts as one shift, its break taken off the day it began."
           />
@@ -160,7 +166,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
             size="sm"
             label="Time interval"
             value={String(settings.timeStep)}
-            onChange={(v) => patch({ timeStep: Number(v) })}
+            onChange={async (v) => patch({ timeStep: Number(v) })}
             options={TIME_STEPS.map((n) => ({ value: String(n), label: n === 1 ? 'Any' : `${n} min` }))}
           />
         </Row>
@@ -172,7 +178,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
             size="sm"
             label="Round tracked times"
             value={settings.trackRounding}
-            onChange={(v) => patch({ trackRounding: v })}
+            onChange={async (v) => patch({ trackRounding: v })}
             options={[
               { value: 'off', label: 'Off' },
               { value: 'nearest', label: 'Nearest' },

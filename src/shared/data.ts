@@ -121,7 +121,7 @@ export function checkDump(text: string, now = Date.now()): CheckedDump {
       problems.push(`${label} has a time before 2000 or in the future`)
       continue
     }
-    let endTs = s.endTs as number | null
+    let endTs = s.endTs
     if (endTs === null) {
       if (exportedAt > s.startTs) {
         endTs = Math.min(exportedAt, now)
@@ -147,8 +147,8 @@ export function checkDump(text: string, now = Date.now()): CheckedDump {
   // Overlaps, in start order: each session against the latest end so far.
   let last: Session | null = null
   for (const s of [...sessions].sort((a, b) => a.startTs - b.startTs || a.id - b.id)) {
-    if (last && s.startTs < (last.endTs as number)) problems.push(`session ${s.id} overlaps session ${last.id}`)
-    if (!last || (s.endTs as number) > (last.endTs as number)) last = s
+    if (last && s.startTs < last.endTs!) problems.push(`session ${s.id} overlaps session ${last.id}`)
+    if (!last || s.endTs! > last.endTs!) last = s
   }
 
   const schedule =
@@ -184,7 +184,7 @@ export function checkDump(text: string, now = Date.now()): CheckedDump {
       projects,
       schedule: schedule!,
       overrides,
-      settings: isObj(v.settings) ? (v.settings as Partial<Settings>) : {}
+      settings: isObj(v.settings) ? v.settings : {}
     },
     notes
   }
@@ -256,7 +256,7 @@ export function sessionsCsv(sessions: Session[], projects: Project[], now: numbe
       )
     )
   }
-  return lines.join('\r\n') + '\r\n'
+  return `${lines.join('\r\n')}\r\n`
 }
 
 /** The month's sessions as CSV, split at midnight and rounded like the timesheet. */
@@ -267,7 +267,7 @@ export function reportCsv(r: MonthReport, style: CsvStyle = COMMA): string {
       lines.push(
         row([d.date, formatClock(s.startTs), s.running ? '' : formatClock(s.endTs), Math.round((s.endTs - s.startTs) / 60000), s.project ?? '', s.note], style)
       )
-  return lines.join('\r\n') + '\r\n'
+  return `${lines.join('\r\n')}\r\n`
 }
 
 /**
@@ -301,7 +301,7 @@ export function reportDailyCsv(r: MonthReport, style: CsvStyle = COMMA): string 
     )
   }
   lines.push(row(['Total', '', '', '', '', '', r.countedMin, r.expectedMin, r.deltaMin, csvHours(r.countedMin, style)], style))
-  return lines.join('\r\n') + '\r\n'
+  return `${lines.join('\r\n')}\r\n`
 }
 
 const icsDate = (ts: number): string =>
@@ -352,5 +352,5 @@ export function reportIcs(r: MonthReport): string {
       )
     }
   lines.push('END:VCALENDAR')
-  return lines.map(icsFold).join('\r\n') + '\r\n'
+  return `${lines.map(icsFold).join('\r\n')}\r\n`
 }

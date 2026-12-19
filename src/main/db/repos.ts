@@ -241,7 +241,7 @@ export function createRepos(db: DB) {
     },
     /** Saves the valid keys of the patch; throws when any key is invalid, saving nothing. */
     set(patch: Partial<Settings>): Settings {
-      const { clean, rejected } = cleanPatch(patch as Record<string, unknown>)
+      const { clean, rejected } = cleanPatch(patch)
       if (rejected.length) throw new Error(`Invalid setting${rejected.length > 1 ? 's' : ''}: ${rejected.join(', ')}`)
       const ins = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
       db.transaction(() => {

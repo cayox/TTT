@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CurrentNetwork } from '@shared/types'
 
-function run(cmd: string, args: string[], timeout = 4000): Promise<string | null> {
+async function run(cmd: string, args: string[], timeout = 4000): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(cmd, args, { timeout }, (err, stdout) => resolve(err ? null : String(stdout)))
   })
@@ -35,7 +35,7 @@ async function wifiDevice(now = Date.now()): Promise<string> {
 }
 
 export function parseNetworksetup(out: string): string | null {
-  const m = out.match(/Current Wi-Fi Network:\s*(.+)/)
+  const m = /Current Wi-Fi Network:\s*(.+)/.exec(out)
   const s = m?.[1]?.trim()
   return s && s !== '<redacted>' ? s : null
 }
@@ -50,6 +50,8 @@ const HELPER_BIN = join(HELPER_APP, 'Contents', 'MacOS', 'ssid-helper')
  */
 export function helperPath(): string | null {
   const packaged = join(process.resourcesPath ?? '', HELPER_BIN)
+  // `app` is undefined when the tests import this file outside Electron, whatever its type says.
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/no-unnecessary-condition
   const candidates = app?.isPackaged === false ? [process.env.TTT_SSID_HELPER, packaged, join(process.cwd(), 'build', HELPER_BIN)] : [packaged]
   return candidates.find((p): p is string => !!p && existsSync(p)) ?? null
 }
@@ -89,12 +91,12 @@ export async function getCurrentSsid(): Promise<string | null> {
 
 /** `route -n get default` -> gateway IP. */
 export function parseRouteGateway(out: string): string | null {
-  return out.match(/gateway:\s*([0-9.]+)/)?.[1] ?? null
+  return /gateway:\s*([0-9.]+)/.exec(out)?.[1] ?? null
 }
 
 /** `arp -n <ip>` -> normalized MAC ("60:b5:8d:96:36:fa"), padding single-digit octets. */
 export function parseArpMac(out: string): string | null {
-  const m = out.match(/ at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})/i)
+  const m = / at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})/i.exec(out)
   return m
     ? m[1]
         .split(':')

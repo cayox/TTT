@@ -158,7 +158,7 @@ describe('download', () => {
   it('cancels a download in flight when stopped', async () => {
     fetchReleases.mockResolvedValue([release('v1.1.0')])
     downloadAsset.mockImplementation(
-      (_u: string, _d: string, _s: number, _p: unknown, opts: { signal: AbortSignal }) =>
+      async (_u: string, _d: string, _s: number, _p: unknown, opts: { signal: AbortSignal }) =>
         new Promise((_res, rej) => opts.signal.addEventListener('abort', () => rej(new Error('The download was cancelled'))))
     )
     const { updater } = setup()
@@ -252,7 +252,7 @@ describe('install', () => {
   it('starts only one install script however often it is asked', async () => {
     fetchReleases.mockResolvedValue([release('v1.1.0')])
     let started: () => void = () => undefined
-    installAndRestart.mockImplementationOnce(() => new Promise<void>((r) => (started = r)))
+    installAndRestart.mockImplementationOnce(async () => new Promise<void>((r) => (started = r)))
     const { updater, quit } = setup()
     await updater.check(true)
     await updater.download()

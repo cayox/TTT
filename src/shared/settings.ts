@@ -70,9 +70,7 @@ const CHECK: { [K in Key]: (v: unknown) => Settings[K] | undefined } = {
     const out: Settings['projectHours'] = {}
     for (const [id, list] of Object.entries(v)) {
       if (!Array.isArray(list)) return undefined
-      const ok = list.every(
-        (c) => isObj(c) && (c.from === null || (typeof c.from === 'string' && MONTH.test(c.from))) && isMinutes(c.min) && (c.min as number) <= 744 * 60
-      )
+      const ok = list.every((c) => isObj(c) && (c.from === null || (typeof c.from === 'string' && MONTH.test(c.from))) && isMinutes(c.min) && c.min <= 744 * 60)
       if (!ok) return undefined
       out[id] = normalizeChanges(list as HoursChange[])
     }
@@ -90,7 +88,7 @@ const CHECK: { [K in Key]: (v: unknown) => Settings[K] | undefined } = {
   notifications: (v) => {
     if (!isObj(v)) return undefined
     const out = { ...DEFAULT_SETTINGS.notifications }
-    for (const k of Object.keys(out) as (keyof typeof out)[]) if (typeof v[k] === 'boolean') out[k] = v[k] as boolean
+    for (const k of Object.keys(out) as (keyof typeof out)[]) if (typeof v[k] === 'boolean') out[k] = v[k]
     return out
   },
   exportRoundMin: (v) => ((EXPORT_ROUNDING as readonly unknown[]).includes(v) ? (v as number) : undefined),
@@ -114,7 +112,7 @@ export function cleanPatch(patch: Record<string, unknown>): {
     if (ok === undefined) rejected.push(k)
     else clean[k] = ok
   }
-  return { clean: clean as Partial<Settings>, rejected }
+  return { clean, rejected }
 }
 
 /** Full settings from stored values: anything missing or broken falls back to its default. */

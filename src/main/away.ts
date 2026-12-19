@@ -72,7 +72,10 @@ export function createAwayWatcher(d: AwayDeps) {
   function tick(): void {
     if (asking) return
     const cur = d.current()
-    if (!cur) return reset()
+    if (!cur) {
+      reset()
+      return
+    }
     if (awaySession !== null && awaySession !== cur.id) reset()
     const now = d.now()
     const idleMs = Math.max(0, d.idleSeconds()) * 1000
@@ -96,7 +99,10 @@ export function createAwayWatcher(d: AwayDeps) {
       }
     }
 
-    if (threshold <= 0) return reset()
+    if (threshold <= 0) {
+      reset()
+      return
+    }
     if (idleMs >= threshold) {
       if (awayFrom === null) ((awayFrom = lastInput), (awaySession = cur.id))
       return

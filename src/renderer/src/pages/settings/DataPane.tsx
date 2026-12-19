@@ -68,7 +68,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
             size="sm"
             label="Round times on exports"
             value={String(settings.exportRoundMin)}
-            onChange={(v) => patch({ exportRoundMin: Number(v) })}
+            onChange={async (v) => patch({ exportRoundMin: Number(v) })}
             options={EXPORT_ROUNDING.map((n) => ({ value: String(n), label: n === 0 ? 'Exact' : `${n} min` }))}
           />
         </Row>
@@ -78,7 +78,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
               size="sm"
               label="Rounding direction on exports"
               value={settings.exportRounding}
-              onChange={(v) => patch({ exportRounding: v })}
+              onChange={async (v) => patch({ exportRounding: v })}
               options={[
                 { value: 'nearest', label: 'Nearest' },
                 { value: 'employer', label: 'Start up, end down' }
@@ -98,7 +98,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
             size="sm"
             label="CSV separator"
             value={settings.csvFormat}
-            onChange={(v) => patch({ csvFormat: v })}
+            onChange={async (v) => patch({ csvFormat: v })}
             options={[
               { value: 'comma', label: 'Comma' },
               { value: 'semicolon', label: 'Semicolon' }
@@ -113,14 +113,14 @@ export function DataPane({ settings, patch }: SettingsProps) {
             <Button
               size="sm"
               variant="secondary"
-              onClick={async () => saved('Data exported', await run(() => window.api['data:exportJson'](), 'Export failed'))}
+              onClick={async () => saved('Data exported', await run(async () => window.api['data:exportJson'](), 'Export failed'))}
             >
               JSON…
             </Button>
             <Button
               size="sm"
               variant="secondary"
-              onClick={async () => saved('Sessions exported', await run(() => window.api['data:exportCsv'](), 'Export failed'))}
+              onClick={async () => saved('Sessions exported', await run(async () => window.api['data:exportCsv'](), 'Export failed'))}
             >
               CSV…
             </Button>
@@ -131,7 +131,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
             size="sm"
             variant="secondary"
             onClick={async () => {
-              const res = await run(() => window.api['data:import'](), "Couldn't import that file")
+              const res = await run(async () => window.api['data:import'](), "Couldn't import that file")
               if (!res) return
               const skipped = res.rejectedSettings ?? []
               if (skipped.length)
@@ -160,7 +160,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
                 <span className="tnum min-w-0 flex-1">{dateTime(b.at)}</span>
                 <Badge>{KIND_NAME[b.kind]}</Badge>
                 <span className="tnum w-16 text-right text-xs text-faint">{fmtSize(b.size)}</span>
-                <Button size="sm" variant="ghost" onClick={() => void run(() => window.api['data:restore'](b.name), "Couldn't restore the backup")}>
+                <Button size="sm" variant="ghost" onClick={() => void run(async () => window.api['data:restore'](b.name), "Couldn't restore the backup")}>
                   Restore…
                 </Button>
               </li>
@@ -172,12 +172,12 @@ export function DataPane({ settings, patch }: SettingsProps) {
             size="sm"
             variant="secondary"
             onClick={async () => {
-              if (await run(() => window.api['data:backupNow'](), 'Backup failed')) (toast.success('Backup saved', { id: 'data' }), load())
+              if (await run(async () => window.api['data:backupNow'](), 'Backup failed')) (toast.success('Backup saved', { id: 'data' }), load())
             }}
           >
             Back up now
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => void run(() => window.api['data:openBackups'](), "Couldn't open the backups folder")}>
+          <Button size="sm" variant="ghost" onClick={() => void run(async () => window.api['data:openBackups'](), "Couldn't open the backups folder")}>
             Show in Finder
           </Button>
           {backups.length > 5 && (
@@ -198,7 +198,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
               size="sm"
               variant="secondary"
               onClick={async () => {
-                const text = await run(() => window.api['app:diagnostics'](), "Couldn't collect diagnostics")
+                const text = await run(async () => window.api['app:diagnostics'](), "Couldn't collect diagnostics")
                 if (!text) return
                 try {
                   await navigator.clipboard.writeText(text)
@@ -210,7 +210,7 @@ export function DataPane({ settings, patch }: SettingsProps) {
             >
               Copy diagnostics
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => void run(() => window.api['app:revealLog'](), "Couldn't show the log file")}>
+            <Button size="sm" variant="ghost" onClick={() => void run(async () => window.api['app:revealLog'](), "Couldn't show the log file")}>
               Show log file
             </Button>
           </span>

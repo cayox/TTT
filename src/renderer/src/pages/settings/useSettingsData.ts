@@ -86,8 +86,8 @@ export function useSettingsData(onLoad?: (s: Settings) => void) {
     },
     [flash, show, toast]
   )
-  const patchFrom: PatchFrom = useCallback((f, failTitle) => (latest.current ? patch(f(latest.current), failTitle) : Promise.resolve(false)), [patch])
-  const patchHours: PatchHours = useCallback((f) => patchFrom((s) => ({ projectHours: f(s.projectHours) })), [patchFrom])
+  const patchFrom: PatchFrom = useCallback(async (f, failTitle) => (latest.current ? patch(f(latest.current), failTitle) : Promise.resolve(false)), [patch])
+  const patchHours: PatchHours = useCallback(async (f) => patchFrom((s) => ({ projectHours: f(s.projectHours) })), [patchFrom])
 
   // Dragging a bar changes the schedule many times a second; save once it settles.
   const scheduleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)

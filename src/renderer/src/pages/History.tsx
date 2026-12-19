@@ -63,7 +63,7 @@ function OverrideControl({
           label="Mark day as"
           options={options}
           value={kind ?? ('' as DayKind)}
-          onChange={(k) => onSet({ date, kind: k, expectedMinutes: k === 'custom' ? Math.round(hours * 60) : null })}
+          onChange={async (k) => onSet({ date, kind: k, expectedMinutes: k === 'custom' ? Math.round(hours * 60) : null })}
         />
       </div>
       {kind === 'custom' && (
@@ -71,7 +71,7 @@ function OverrideControl({
           <div className="w-36">
             <NumberField label="Expected hours" value={hours} onChange={setHours} suffix="h" />
           </div>
-          <Button onClick={() => onSet({ date, kind: 'custom', expectedMinutes: Math.round(hours * 60) })}>Apply</Button>
+          <Button onClick={async () => onSet({ date, kind: 'custom', expectedMinutes: Math.round(hours * 60) })}>Apply</Button>
         </>
       )}
       {override && (
@@ -133,16 +133,16 @@ function DayRow({
   }
   // Day markers: apply, then offer Undo back to whatever was there before.
   const restore = (prev: DayOverride | undefined) => () =>
-    void run(() => (prev ? window.api['overrides:set'](prev) : window.api['overrides:remove'](stat.date)), "Couldn't undo")
+    void run(async () => (prev ? window.api['overrides:set'](prev) : window.api['overrides:remove'](stat.date)), "Couldn't undo")
   const setMarker = async (o: DayOverride): Promise<void> => {
-    if (await run(() => window.api['overrides:set'](o), "Couldn't mark the day"))
+    if (await run(async () => window.api['overrides:set'](o), "Couldn't mark the day"))
       toast.success(`${fmtDay(stat.date)} marked as ${KIND_LABEL[o.kind].toLowerCase()}`, {
         id: `marker-${stat.date}`,
         actions: [{ label: 'Undo', onClick: restore(override) }]
       })
   }
   const clearMarker = async (): Promise<void> => {
-    if (await run(() => window.api['overrides:remove'](stat.date), "Couldn't clear the day"))
+    if (await run(async () => window.api['overrides:remove'](stat.date), "Couldn't clear the day"))
       toast.success(`${fmtDay(stat.date)} is a normal day again`, { id: `marker-${stat.date}`, actions: [{ label: 'Undo', onClick: restore(override) }] })
   }
   return (

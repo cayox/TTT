@@ -60,8 +60,8 @@ function ProjectRow({
       return false
     }
   }
-  const update = (patch: Partial<Omit<Project, 'id'>>): Promise<boolean> =>
-    call(() => window.api['projects:update'](project.id, patch), `Couldn't update ${project.name}`)
+  const update = async (patch: Partial<Omit<Project, 'id'>>): Promise<boolean> =>
+    call(async () => window.api['projects:update'](project.id, patch), `Couldn't update ${project.name}`)
   const archive = async (): Promise<void> => {
     if (await update({ archived: true })) {
       const res = onArchived?.()
@@ -125,7 +125,7 @@ function ProjectRow({
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur()
+            if (e.key === 'Enter') e.currentTarget.blur()
             if (e.key === 'Escape') setName(project.name)
           }}
           className="no-drag h-7 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-[13px] font-medium outline-none transition-colors hover:bg-sunken focus:bg-sunken focus:ring-2 focus:ring-accent/25"

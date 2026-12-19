@@ -101,13 +101,13 @@ export function createExporter(
     async csv(parent: BrowserWindow | null, year: number, month: number): Promise<string | null> {
       const rep = report(year, month)
       // A BOM so Excel reads umlauts in project names and notes correctly.
-      const text = '\ufeff' + reportCsv(rep, csvStyle(r.settings.get().csvFormat))
+      const text = `\ufeff${reportCsv(rep, csvStyle(r.settings.get().csvFormat))}`
       return saveText(parent, 'Export sessions as CSV', `${base(year, month, rep.name)}.csv`, 'csv', text)
     },
     /** One row per day with the timesheet's numbers. */
     async csvDaily(parent: BrowserWindow | null, year: number, month: number): Promise<string | null> {
       const rep = report(year, month)
-      const text = '\ufeff' + reportDailyCsv(rep, csvStyle(r.settings.get().csvFormat))
+      const text = `\ufeff${reportDailyCsv(rep, csvStyle(r.settings.get().csvFormat))}`
       return saveText(parent, 'Export days as CSV', `${base(year, month, rep.name)} days.csv`, 'csv', text)
     },
     /** The CSV text of the days, for tests and the clipboard. */

@@ -159,7 +159,7 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
         if (cfg.autoTrack && !running && heldSince === null && !dayOff) {
           startedByWatcher = true
           log(`[auto] start: ${netMatch ? 'on a work network' : 'at a work place'}`)
-          o.onStart(match!)
+          o.onStart(match)
         }
       } else if (startedByWatcher && running && lastSeen !== null) {
         if (t - lastSeen >= grace) {

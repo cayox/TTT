@@ -30,13 +30,13 @@ export function useSessionActions(onChanged: () => Promise<void> | void) {
 
     return {
       async add(d: NewSession): Promise<boolean> {
-        const ok = await run(() => window.api['sessions:add'](d), "Couldn't add the session")
+        const ok = await run(async () => window.api['sessions:add'](d), "Couldn't add the session")
         if (ok) toast.success('Session added', { description: label(d) })
         return ok
       },
       /** With `prev` (the session before the change), the toast offers Undo. */
       async update(id: number, patch: Partial<Omit<Session, 'id'>>, quiet = false, prev?: Session): Promise<boolean> {
-        const ok = await run(() => window.api['sessions:update'](id, patch), "Couldn't save the session")
+        const ok = await run(async () => window.api['sessions:update'](id, patch), "Couldn't save the session")
         if (!ok) return ok
         const back = prev ? (Object.fromEntries(Object.keys(patch).map((k) => [k, prev[k as keyof Session]])) as Partial<Omit<Session, 'id'>>) : null
         const undo = back
@@ -45,7 +45,7 @@ export function useSessionActions(onChanged: () => Promise<void> | void) {
                 label: 'Undo',
                 onClick: async () =>
                   void (
-                    (await run(() => window.api['sessions:update'](id, back), "Couldn't undo the change")) &&
+                    (await run(async () => window.api['sessions:update'](id, back), "Couldn't undo the change")) &&
                     toast.info('Change undone', { id: `session-${id}` })
                   )
               }
@@ -56,7 +56,7 @@ export function useSessionActions(onChanged: () => Promise<void> | void) {
         return ok
       },
       async remove(s: Session): Promise<boolean> {
-        const ok = await run(() => window.api['sessions:remove'](s.id), "Couldn't delete the session")
+        const ok = await run(async () => window.api['sessions:remove'](s.id), "Couldn't delete the session")
         if (ok)
           toast.success('Session deleted', {
             description: label(s),
@@ -65,7 +65,7 @@ export function useSessionActions(onChanged: () => Promise<void> | void) {
                 label: 'Undo',
                 onClick: async () => {
                   const back = await run(
-                    () => window.api['sessions:add']({ startTs: s.startTs, endTs: s.endTs, source: s.source, note: s.note, projectId: s.projectId }),
+                    async () => window.api['sessions:add']({ startTs: s.startTs, endTs: s.endTs, source: s.source, note: s.note, projectId: s.projectId }),
                     "Couldn't restore the session"
                   )
                   if (back) toast.info('Session restored', { description: label(s) })

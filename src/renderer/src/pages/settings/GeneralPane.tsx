@@ -86,7 +86,7 @@ export function GeneralPane({ settings, patch, theme, setTheme }: SettingsProps 
         <div className="px-4 py-3.5">
           <Toggle
             checked={settings.launchAtLogin}
-            onChange={(v) => patch({ launchAtLogin: v })}
+            onChange={async (v) => patch({ launchAtLogin: v })}
             label="Open at login"
             description="Starts quietly in the menu bar."
           />
@@ -126,7 +126,7 @@ export function GeneralPane({ settings, patch, theme, setTheme }: SettingsProps 
         <div className="px-4 py-3.5">
           <Toggle
             checked={settings.autoCheckUpdates}
-            onChange={(v) => patch({ autoCheckUpdates: v })}
+            onChange={async (v) => patch({ autoCheckUpdates: v })}
             label="Check for updates automatically"
             description="Looks at GitHub a few times a day. Nothing installs without you."
           />
@@ -147,7 +147,7 @@ export function GeneralPane({ settings, patch, theme, setTheme }: SettingsProps 
           <div key={n.key} className="px-4 py-3">
             <Toggle
               checked={settings.notifications[n.key]}
-              onChange={(v) => patch({ notifications: { ...settings.notifications, [n.key]: v } })}
+              onChange={async (v) => patch({ notifications: { ...settings.notifications, [n.key]: v } })}
               label={n.label}
               description={n.description}
             />

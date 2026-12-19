@@ -40,11 +40,11 @@ export function useUpdates(): {
   return useMemo(
     () => ({
       state,
-      check: () => call(() => window.api['update:check'](), "Couldn't check for updates"),
-      download: () => call(() => window.api['update:download'](), "Couldn't download the update"),
-      install: () => call(() => window.api['update:install'](), "Couldn't install the update"),
-      skip: (version: string) => call(() => window.api['update:skip'](version), "Couldn't skip this version"),
-      dismiss: () => call(() => window.api['update:dismiss'](), "Couldn't put the update away")
+      check: async () => call(async () => window.api['update:check'](), "Couldn't check for updates"),
+      download: async () => call(async () => window.api['update:download'](), "Couldn't download the update"),
+      install: async () => call(async () => window.api['update:install'](), "Couldn't install the update"),
+      skip: async (version: string) => call(async () => window.api['update:skip'](version), "Couldn't skip this version"),
+      dismiss: async () => call(async () => window.api['update:dismiss'](), "Couldn't put the update away")
     }),
     [state, call]
   )

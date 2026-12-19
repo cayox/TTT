@@ -4,7 +4,11 @@ import { releaseNote } from './about'
 import { canDelete, withoutProject } from './projects'
 
 describe('settings patches', () => {
-  type S = { a: number; b: string[]; c: boolean }
+  interface S {
+    a: number
+    b: string[]
+    c: boolean
+  }
   const base: S = { a: 1, b: ['x'], c: false }
 
   it('remembers the values a patch replaces', () => {
