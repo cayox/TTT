@@ -683,7 +683,7 @@ function TodaySessions({ list, now, today, onChanged }: { list: Session[]; now: 
             date={today}
             onCancel={() => setEditing(null)}
             onSave={async (d) => {
-              if (await act.add({ ...d, source: 'manual' })) setEditing(null)
+              if (await act.add({ ...d, endTs: d.endTs ?? null, source: 'manual' })) setEditing(null)
             }}
           />
         </div>

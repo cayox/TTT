@@ -1,6 +1,7 @@
 /** Session times as picked in the UI: "HH:MM" fields turned into points in time, and checked. */
 import { MAX_SESSION_MS, sessionProblem } from '../../../shared/validate'
 import { addDays, dateKey } from '../../../shared/time'
+import { formatClock } from '../../../shared/format'
 
 /** Epoch ms of "HH:MM" on a local 'YYYY-MM-DD'; NaN when either is missing or malformed. */
 export function tsFor(date: string, hhmm: string): number {
@@ -8,6 +9,15 @@ export function tsFor(date: string, hhmm: string): number {
   const t = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
   if (!d || !t) return NaN
   return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])).getTime()
+}
+
+/**
+ * The time a date and time field pair stands for. A field still showing the session's own time
+ * gives that time exactly, seconds included, so saving a note or a project (or an end the session
+ * got while its editor was open) does not trim the session to the minute.
+ */
+export function fieldTs(original: number | null | undefined, date: string, hhmm: string): number {
+  return original != null && dateKey(original) === date && formatClock(original) === hhmm ? original : tsFor(date, hhmm)
 }
 
 /**

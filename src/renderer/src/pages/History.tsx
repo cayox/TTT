@@ -249,7 +249,7 @@ function DayRow({
               date={stat.date}
               onCancel={() => setEditing(null)}
               onSave={async (d) => {
-                if (await act.add({ ...d, source: 'manual' })) setEditing(null)
+                if (await act.add({ ...d, endTs: d.endTs ?? null, source: 'manual' })) setEditing(null)
               }}
             />
           ) : (

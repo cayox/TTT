@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockOutTs, draftProblem, tsFor } from './sessionTimes'
+import { clockOutTs, draftProblem, fieldTs, tsFor } from './sessionTimes'
 
 const at = (d: number, h: number, m = 0): number => new Date(2026, 8, d, h, m).getTime()
 
@@ -11,6 +11,19 @@ describe('tsFor', () => {
   it('is NaN for missing parts', () => {
     expect(tsFor('', '08:00')).toBeNaN()
     expect(tsFor('2026-09-17', '')).toBeNaN()
+  })
+})
+
+describe('fieldTs', () => {
+  const end = at(17, 16, 42) + 27000 // 16:42:27
+  it('keeps the exact time while the fields show it', () => {
+    expect(fieldTs(end, '2026-09-17', '16:42')).toBe(end)
+  })
+  it('takes the fields once they say something else', () => {
+    expect(fieldTs(end, '2026-09-17', '16:45')).toBe(at(17, 16, 45))
+    expect(fieldTs(end, '2026-09-18', '16:42')).toBe(at(18, 16, 42))
+    expect(fieldTs(null, '2026-09-17', '16:42')).toBe(at(17, 16, 42))
+    expect(fieldTs(undefined, '2026-09-17', '')).toBeNaN()
   })
 })
 

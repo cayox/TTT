@@ -4,13 +4,13 @@ import { useTracker } from '../lib/tracker'
 import { useToast } from '../lib/toast'
 import { dateKey } from '../../../shared/time'
 import { formatClock } from '../../../shared/format'
-import { draftProblem, tsFor } from '../lib/sessionTimes'
+import { draftProblem, fieldTs } from '../lib/sessionTimes'
 import type { Session } from '../../../shared/types'
 
 export interface SessionDraft {
   startTs: number
-  /** null keeps a running session running. */
-  endTs: number | null
+  /** Left out for a session that was running when the editor opened and still is: its end is not touched. */
+  endTs?: number
   note: string
   projectId: number | null
 }
@@ -33,20 +33,30 @@ export function SessionEditor({
 }) {
   const { projects, nextProjectId, settings } = useTracker()
   const step = settings?.timeStep ?? 15
-  const running = !!initial && initial.endTs === null
+  // Whether the session was running is decided once, when the editor opens. If it stops meanwhile
+  // (Wi-Fi, a planned clock-out), the end fields take its real end below; the defaults they hold
+  // while it runs never become its end, and Save never sends it back to running.
+  const [wasRunning] = useState(() => !!initial && initial.endTs === null)
+  const running = wasRunning && initial?.endTs === null
   const [projectId, setProjectId] = useState<number | null>(initial ? initial.projectId : nextProjectId)
   const [startDate, setStartDate] = useState(initial ? dateKey(initial.startTs) : date)
   const [start, setStart] = useState(initial ? formatClock(initial.startTs) : '09:00')
   const [endDate, setEndDate] = useState(initial?.endTs ? dateKey(initial.endTs) : date)
   const [end, setEnd] = useState(initial?.endTs ? formatClock(initial.endTs) : '17:00')
   const [note, setNote] = useState(initial?.note ?? '')
+  const [seenEnd, setSeenEnd] = useState(initial?.endTs ?? null)
+  if ((initial?.endTs ?? null) !== seenEnd) {
+    const e = initial?.endTs ?? null
+    setSeenEnd(e)
+    if (e !== null) (setEndDate(dateKey(e)), setEnd(formatClock(e)))
+  }
   const [busy, setBusy] = useState(false)
 
   const toast = useToast()
   const [tried, setTried] = useState(false)
   const now = Date.now()
-  const a = tsFor(startDate, start)
-  const b = running ? null : tsFor(endDate, end)
+  const a = fieldTs(initial?.startTs, startDate, start)
+  const b = running ? null : fieldTs(initial?.endTs, endDate, end)
   // Which side is wrong drives the red borders; the message itself goes to a toast on Save.
   const error = draftProblem(a, b, now)
   const badStart = tried && !!error && error.field !== 'end'
@@ -63,7 +73,7 @@ export function SessionEditor({
     }
     setBusy(true)
     try {
-      await onSave({ startTs: a, endTs: b, note, projectId })
+      await onSave(b === null ? { startTs: a, note, projectId } : { startTs: a, endTs: b, note, projectId })
       toast.dismiss('session-editor')
     } finally {
       setBusy(false)
