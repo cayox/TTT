@@ -3,6 +3,7 @@ import { dateKey } from './time'
 import { KIND_NAMES, WEEKDAY_SHORT, type MonthReport } from './report'
 import { PROJECT_COLORS, type CsvFormat, type DayOverride, type Project, type Schedule, type Session, type Settings } from './types'
 import { EARLIEST_TS, MAX_SESSION_MS, SLACK_MS, overrideProblem, sessionProblem } from './validate'
+import { intersects } from './intervals'
 
 /**
  * Everything TTT stores, as one JSON file: a full backup that another Mac can import.
@@ -26,6 +27,35 @@ export interface DataDump {
   settings: Partial<Settings>
 }
 
+/**
+ * sessionProblem, with a session allowed to be longer than 24 hours up to maxMs. The 24-hour limit
+ * catches a mistyped time; it is not a rule TTT's own tracking keeps: a session runs as long as it
+ * runs (with "forgotten session" off, or kept as work after a long sleep). Such a session must stay
+ * editable and survive an export and import, so the paths that handle stored sessions pass a longer
+ * limit: import any length, an edit up to the session's own length. All other rules still apply,
+ * overlaps over the whole session.
+ */
+export function sessionProblemUpTo(
+  s: { startTs: number; endTs: number | null },
+  others: Session[],
+  now: number,
+  aheadMs = SLACK_MS,
+  maxMs = MAX_SESSION_MS
+): string | null {
+  const end = s.endTs
+  if (end === null || !Number.isFinite(s.startTs) || !Number.isFinite(end) || end - s.startTs <= MAX_SESSION_MS) return sessionProblem(s, others, now, aheadMs)
+  if (end - s.startTs > maxMs)
+    return maxMs <= MAX_SESSION_MS ? sessionProblem(s, others, now, aheadMs) : 'This session can only be made shorter: it is already longer than 24 hours'
+  // Its last 24 hours carry every rule but overlaps: the end is checked, and the start lies before it.
+  const own = sessionProblem({ startTs: end - MAX_SESSION_MS, endTs: end }, [], now, aheadMs)
+  if (own) return own
+  // Overlaps over the whole session, in sessionProblem's words: asked about the stretch that meets the first clash.
+  const clash = others.filter((o) => intersects(s.startTs, end, o.startTs, o.endTs ?? Math.max(now, o.startTs + 1))).sort((x, y) => x.startTs - y.startTs)[0]
+  if (!clash) return null
+  const from = Math.max(s.startTs, clash.startTs)
+  return sessionProblem({ startTs: from, endTs: Math.min(end, from + MAX_SESSION_MS) }, [clash], now, aheadMs) ?? 'It overlaps another session'
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 const isId = (v: unknown): v is number => isInt(v) && v > 0
@@ -41,11 +71,11 @@ export interface CheckedDump {
 
 /**
  * Parses and checks a dump with the rules TTT applies to its own data: sessions end after they
- * start, last at most 24 hours, do not overlap or lie in the future, start no earlier than 2000;
- * at most one runs; days are real dates with a known kind and 0–24 h. A session still running
- * when the file was exported ends at the export time (it was tracked until then), unless that
- * would make it longer than 24 hours. Throws one readable error naming the first problems, so a
- * file imports whole or not at all.
+ * start, do not overlap or lie in the future, start no earlier than 2000; at most one runs; days
+ * are real dates with a known kind and 0–24 h. A session may be longer than 24 hours, since TTT can
+ * track one that long and whatever it exports must import again (sessionProblemUpTo). A session
+ * still running when the file was exported ends at the export time: it was tracked until then.
+ * Throws one readable error naming the first problems, so a file imports whole or not at all.
  */
 export function checkDump(text: string, now = Date.now()): CheckedDump {
   let v: unknown
@@ -93,21 +123,17 @@ export function checkDump(text: string, now = Date.now()): CheckedDump {
     }
     let endTs = s.endTs as number | null
     if (endTs === null) {
-      if (exportedAt > s.startTs && exportedAt - s.startTs <= MAX_SESSION_MS) {
+      if (exportedAt > s.startTs) {
         endTs = Math.min(exportedAt, now)
         notes.push(`The session that was running when the file was exported ends at the export time, ${new Date(endTs).toLocaleString()}.`)
       } else {
-        const why = !exportedAt
-          ? 'the file has no export time'
-          : exportedAt <= s.startTs
-            ? 'it starts after the export time'
-            : 'it was running for more than 24 hours at the export'
+        const why = !exportedAt ? 'the file has no export time' : 'it starts after the export time'
         problems.push(`${label} is still running and ${why}`)
         continue
       }
     }
     if (sessions.some((x) => x.id === s.id)) problems.push(`${label} appears twice`)
-    const problem = sessionProblem({ startTs: s.startTs, endTs }, [], now)
+    const problem = sessionProblemUpTo({ startTs: s.startTs, endTs }, [], now, SLACK_MS, Infinity)
     if (problem) problems.push(`${label}: ${problem.toLowerCase()}`)
     sessions.push({
       id: s.id,

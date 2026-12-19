@@ -10,7 +10,8 @@ import {
   type SessionSource,
   type Settings
 } from '@shared/types'
-import { SLACK_MS, SessionError, overrideProblem, sessionProblem } from '@shared/validate'
+import { MAX_SESSION_MS, SLACK_MS, SessionError, overrideProblem } from '@shared/validate'
+import { sessionProblemUpTo } from '@shared/data'
 import { cleanPatch, readSettings } from '@shared/settings'
 import { migrateMonthlyHours } from '@shared/hours'
 
@@ -73,8 +74,11 @@ export function createRepos(db: DB) {
     return r ? toSession(r) : null
   }
 
-  /** Throws a SessionError when the times would overlap another session, run backwards or lie in the future. */
-  const assertValid = (s: { startTs: number; endTs: number | null }, exceptId?: number): void => {
+  /**
+   * Throws a SessionError when the times would overlap another session, run backwards or lie in the
+   * future, or make it longer than maxMs (24 hours, or more for a session TTT already tracked that long).
+   */
+  const assertValid = (s: { startTs: number; endTs: number | null }, exceptId?: number, maxMs = MAX_SESSION_MS): void => {
     const now = Date.now()
     const others = Number.isFinite(s.startTs) ? sessions.list(s.startTs - 1, (s.endTs ?? now) + 1).filter((o) => o.id !== exceptId) : []
     // A running session elsewhere matters even when it lies outside this window.
@@ -83,7 +87,7 @@ export function createRepos(db: DB) {
     // Rounding up puts a start or stop up to one interval ahead of now.
     const st = settings.get()
     const ahead = st.trackRounding === 'off' ? SLACK_MS : Math.max(SLACK_MS, st.timeStep * 60000)
-    const problem = sessionProblem(s, others, now, ahead)
+    const problem = sessionProblemUpTo(s, others, now, ahead, maxMs)
     if (problem) throw new SessionError(problem)
   }
 
@@ -136,7 +140,9 @@ export function createRepos(db: DB) {
       const cur = getSession(id)
       if (!cur) return null
       const n = { ...cur, ...patch }
-      if (n.startTs !== cur.startTs || n.endTs !== cur.endTs) assertValid(n, id)
+      // A session TTT tracked for longer than 24 hours stays editable: it may keep its length or get shorter.
+      const length = cur.endTs === null ? 0 : cur.endTs - cur.startTs
+      if (n.startTs !== cur.startTs || n.endTs !== cur.endTs) assertValid(n, id, Math.max(MAX_SESSION_MS, length))
       guarded(() =>
         db
           .prepare('UPDATE sessions SET start_ts=?, end_ts=?, source=?, note=?, project_id=? WHERE id=?')

@@ -119,6 +119,29 @@ describe('export and import', () => {
     expect(listBackups(b.backupDir).map((x) => x.kind)).toContain('import')
   })
 
+  it('round-trips sessions longer than 24 hours, finished or running', async () => {
+    // TTT can track this long: "forgotten session" off, or a long sleep kept as work.
+    const a = setup('a')
+    a.r.sessions.start('manual', day(6) + 8 * H)
+    a.r.sessions.stop(day(4) + 18 * H)
+    a.r.sessions.start('manual', day(2) + 8 * H) // still running at the export, for more than 24 hours
+    await a.tools.exportJson(null)
+    const b = setup('b')
+    const res = (await importText(b.tools, a.exported())) as ImportResult
+    expect(res).toMatchObject({ sessions: 2 })
+    const got = snapshot(b.r).sessions
+    expect(got[0]).toMatchObject({ startTs: day(6) + 8 * H, endTs: day(4) + 18 * H })
+    expect(got[1].startTs).toBe(day(2) + 8 * H)
+    expect(got[1].endTs).toBeGreaterThan(day(2) + 32 * H)
+    // And it stays editable: a note, a shorter end, but not a longer one.
+    const long = got[0]
+    expect(b.r.sessions.update(long.id, { note: 'conference' })?.note).toBe('conference')
+    expect(b.r.sessions.update(long.id, { endTs: day(4) + 17 * H })?.endTs).toBe(day(4) + 17 * H)
+    expect(() => b.r.sessions.update(long.id, { endTs: day(4) + 19 * H })).toThrow(/only be made shorter/)
+    // A new session typed in still has the 24-hour limit.
+    expect(() => b.r.sessions.add({ startTs: day(9), endTs: day(7), source: 'manual' })).toThrow(/24 hours/)
+  })
+
   it('imports an export from before monthly hours were per project', async () => {
     // As written by 0.4.0: one monthly total, no projectHours.
     const old = {
@@ -173,11 +196,11 @@ describe('export and import', () => {
     const s = (id: number, startTs: number, endTs: number | null): Partial<Session> => ({ id, startTs, endTs, source: 'manual', note: '', projectId: 1 })
     const cases: [string, (d: ReturnType<typeof base>) => void, RegExp][] = [
       ['overlapping sessions', (d) => d.sessions.push(s(2, day(3) + 11 * H, day(3) + 13 * H)), /overlaps session 1/],
-      ['a ten-year session', (d) => d.sessions.push(s(2, day(3650), day(3) + 7 * H)), /24 hours/],
+      ['a long session over another one', (d) => d.sessions.push(s(2, day(5), day(3) + 9 * H)), /overlaps/],
       ['a running session from 1970', (d) => d.sessions.push(s(2, 1000, null)), /before 2000/],
       ['a start far before the epoch', (d) => d.sessions.push(s(2, -8e15, day(3))), /before 2000/],
       ['a session in the future', (d) => d.sessions.push(s(2, Date.now() + 864e5, Date.now() + 865e5)), /future/],
-      ['a session running for days at the export', (d) => d.sessions.push(s(2, day(5), null)), /running for more than 24 hours/],
+      ['a running session that starts after the export', (d) => d.sessions.push(s(2, day(1) + H, null)), /starts after the export time/],
       ['an impossible date', (d) => d.overrides.push({ date: '2026-13-45', kind: 'sick', expectedMinutes: null }), /2026-13-45: .*not a date/],
       ['negative expected minutes', (d) => d.overrides.push({ date: '2026-12-01', kind: 'custom', expectedMinutes: -600 }), /expected minutes/],
       ['an unknown kind of day', (d) => d.overrides.push({ date: '2026-12-02', kind: 'party', expectedMinutes: null }), /unknown kind/],
