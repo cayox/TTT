@@ -58,7 +58,7 @@ export function SessionEditor({
   const a = fieldTs(initial?.startTs, startDate, start)
   const b = running ? null : fieldTs(initial?.endTs, endDate, end)
   // Which side is wrong drives the red borders; the message itself goes to a toast on Save.
-  const error = draftProblem(a, b, now)
+  const error = draftProblem(a, b, now, initial?.endTs != null ? initial.endTs - initial.startTs : 0)
   const badStart = tried && !!error && error.field !== 'end'
   const badEnd = tried && !!error && error.field !== 'start'
 

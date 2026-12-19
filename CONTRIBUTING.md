@@ -11,6 +11,8 @@ npm install
 npm run dev
 ```
 
+`npm run dev` keeps its data, lock and crash dumps in `~/Library/Application Support/TTT-dev`, apart from the installed TTT, so migrations on a branch never reach your real database. It does not check for updates by itself.
+
 `npm run dev` uses `build/TTT Location.app` for the Wi-Fi name when it exists; build it once with `npm run helper`. Without it, work networks are still recognized by their router.
 
 Tests, typecheck, lint and formatting run on any OS. Building and running the app needs a Mac.

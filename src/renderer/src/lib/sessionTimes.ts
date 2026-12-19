@@ -1,4 +1,5 @@
 /** Session times as picked in the UI: "HH:MM" fields turned into points in time, and checked. */
+import { sessionProblemUpTo } from '../../../shared/data'
 import { MAX_SESSION_MS, sessionProblem } from '../../../shared/validate'
 import { addDays, dateKey } from '../../../shared/time'
 import { formatClock } from '../../../shared/format'
@@ -52,13 +53,20 @@ export function clockOutLabel(at: number, now: number): string {
 /**
  * Why these times cannot be saved, and which side gets the red border; undefined when they are fine.
  * The rules are the shared ones the main process enforces (overlaps are left to it: the editor
- * does not see the other sessions).
+ * does not see the other sessions). A stored session that is already longer than 24 hours may keep
+ * its length or get shorter, so `originalMs` is the length it had when the editor opened.
  */
-export function draftProblem(startTs: number, endTs: number | null, now: number): { text: string; field: 'start' | 'end' | 'both' } | undefined {
-  const text = sessionProblem({ startTs, endTs }, [], now)
+export function draftProblem(
+  startTs: number,
+  endTs: number | null,
+  now: number,
+  originalMs = 0
+): { text: string; field: 'start' | 'end' | 'both' } | undefined {
+  const maxMs = Math.max(MAX_SESSION_MS, originalMs)
+  const text = sessionProblemUpTo({ startTs, endTs }, [], now, undefined, maxMs)
   if (!text) return undefined
   // A start that is wrong on its own is the start's fault; a session too long is both; the rest is the end.
   if (sessionProblem({ startTs, endTs: null }, [], now)) return { text, field: 'start' }
-  if (endTs !== null && endTs - startTs > MAX_SESSION_MS) return { text, field: 'both' }
+  if (endTs !== null && endTs - startTs > maxMs) return { text, field: 'both' }
   return { text, field: 'end' }
 }

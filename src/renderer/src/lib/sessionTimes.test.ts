@@ -71,6 +71,15 @@ describe('clockOutLabel', () => {
 })
 
 describe('draftProblem', () => {
+  it('lets a session already longer than 24 hours keep its length or get shorter, not longer', () => {
+    const h = 3_600_000
+    const end = Date.UTC(2026, 0, 10, 12)
+    const later = end + 48 * h
+    expect(draftProblem(end - 40 * h, end, later)?.field).toBe('both')
+    expect(draftProblem(end - 40 * h, end, later, 40 * h)).toBeUndefined()
+    expect(draftProblem(end - 30 * h, end, later, 40 * h)).toBeUndefined()
+    expect(draftProblem(end - 41 * h, end, later, 40 * h)?.field).toBe('both')
+  })
   const now = at(17, 12)
   it('accepts a sound session', () => {
     expect(draftProblem(at(17, 8), at(17, 11), now)).toBeUndefined()

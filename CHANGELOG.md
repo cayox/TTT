@@ -33,14 +33,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The app menu no longer offers Reload and the developer tools outside development, and gets **Settings…** with <kbd>⌘</kbd><kbd>,</kbd>.
 - With **Deduct missed breaks** on, a night shift is judged as one shift: 22:00 to 06:00 without a break loses 30 minutes, taken off the day it began. Before, it counted as 2 h and 6 h on two days, and nothing was deducted. Days that stay within their date count as before. Past months with such shifts are recalculated. The break flags in History and on the timesheet judge shifts the same way.
 - The balance no longer drops by today's whole target in the morning. Today counts once its target is met, the way flextime this month already did, and the balance on Today moves with the running timer. Stats, History's month and week totals and the timesheet agree with it; Stats and the timesheet say how much of today is still to go.
-
 - The database now refuses impossible sessions and days itself: a session that ends before it starts, a second running timer, a day off of an unknown kind or more than 24 hours a day. The upgrade repairs any such rows first (a second running session ends where the newer one began, an empty or backwards one becomes one second long), and saves a backup before it runs.
+- The month you start tracking in counts from your first session on: days before it no longer show a target in History, Stats, the timesheet or your monthly hours.
+- "Finish around" leaves room for your break when missed breaks are deducted, and no longer adds time a break would save.
+- The ring on Today fills with the time that counts, and says so when a break was deducted.
+- The clock-out button names the time the session ends at, also for a time already past.
+- A session TTT tracked for longer than 24 hours can now be exported and imported again, and edited as long as it doesn't get longer.
+- Starting, pausing or switching projects through a `ttt://` link always shows a notification, even with notifications turned off.
+- When TTT ends a session left open at startup, it always tells you.
+- `npm run dev` keeps its data in its own folder (`TTT-dev`), so a development build never touches your real database and can run next to the installed TTT.
 
 ### Fixed
 
 - Automatic tracking no longer starts on a day you marked as vacation, sick or a holiday. Starting by hand still works.
 - With **Ask about time away** off, a session left running through a long sleep (overnight, say) now ends when the Mac went to sleep once it counts as forgotten, instead of counting the night as work.
 - Daily backups written by an unreleased test build (database version 7) can be restored again. TTT turns them back into the current format, taking each weekday's newest hours, instead of refusing them as coming from a newer TTT.
+- Stats no longer counts days before your first session as undertime.
+- Just after midnight you can clock out at a time before midnight.
+- Moving a monthly-hours change to another month no longer merges it with a change already there; a month that is taken is refused.
+- A session that stops while you edit it keeps its real end, and saving never restarts it.
+- History no longer calls a credited day's target "tracked" on a day without sessions.
+- The weekly Stats chart follows your week start.
+- Pressing Start or Pause twice quickly acts only once.
+- On the day the clocks go back, Today shows the last hour before midnight too.
+- Clicking **Install and restart** twice could start two installs at once and leave no app behind.
+- Opening TTT while it was already running could start a second copy on the same database.
+- A session running past midnight no longer ends when TTT restarts shortly after midnight, for example for an update.
+- A database that couldn't be opened for an ordinary reason (permissions, a lock, a disk error) was treated as damaged, and Enter restored an older backup over it. TTT now only offers a restore for real damage, and Quit is the default button.
+- Updates now copy and check the new version before the installed app is moved aside.
+- A backup that failed halfway could block that day's backup and stay in the backup list.
+- Work places could match on an old cached location.
+- The work schedule and custom days could save fractions of a minute.
 
 ## [0.6.0-beta.1] - 2026-12-17
 
