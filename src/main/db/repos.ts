@@ -48,6 +48,25 @@ const toProject = (r: ProjectRow): Project => ({
   archived: !!r.archived
 })
 
+/**
+ * Runs a session write and turns a refusal by the schema (its CHECKs and the one-running-session
+ * index, see migration 6) into a SessionError. The checks before each write should already catch
+ * everything; this keeps a raw SQLite message from reaching the user if one slips through.
+ */
+function guarded<T>(write: () => T): T {
+  try {
+    return write()
+  } catch (e) {
+    const code = (e as { code?: unknown })?.code
+    if (typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT')) {
+      throw new SessionError(
+        code === 'SQLITE_CONSTRAINT_UNIQUE' ? 'Another session is already running' : 'That session cannot be saved: its times or source are not valid'
+      )
+    }
+    throw e
+  }
+}
+
 export function createRepos(db: DB) {
   const getSession = (id: number): Session | null => {
     const r = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
@@ -78,7 +97,9 @@ export function createRepos(db: DB) {
       const cur = sessions.current()
       if (cur) return cur
       const pid = projectId === undefined ? projects.defaultId() : projectId
-      const info = db.prepare("INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, NULL, ?, '', ?)").run(ts, source, pid)
+      const info = guarded(() =>
+        db.prepare("INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, NULL, ?, '', ?)").run(ts, source, pid)
+      )
       return getSession(Number(info.lastInsertRowid))!
     },
     /**
@@ -93,7 +114,7 @@ export function createRepos(db: DB) {
         sessions.remove(cur.id)
         return null
       }
-      db.prepare('UPDATE sessions SET end_ts = ? WHERE id = ?').run(ts, cur.id)
+      guarded(() => db.prepare('UPDATE sessions SET end_ts = ? WHERE id = ?').run(ts, cur.id))
       return getSession(cur.id)
     },
     list(fromTs: number, toTs: number): Session[] {
@@ -104,9 +125,11 @@ export function createRepos(db: DB) {
     },
     add(s: { startTs: number; endTs: number | null; source: SessionSource; note?: string; projectId?: number | null }): Session {
       assertValid(s)
-      const info = db
-        .prepare('INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, ?, ?, ?, ?)')
-        .run(s.startTs, s.endTs, s.source, s.note ?? '', s.projectId === undefined ? projects.defaultId() : s.projectId)
+      const info = guarded(() =>
+        db
+          .prepare('INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, ?, ?, ?, ?)')
+          .run(s.startTs, s.endTs, s.source, s.note ?? '', s.projectId === undefined ? projects.defaultId() : s.projectId)
+      )
       return getSession(Number(info.lastInsertRowid))!
     },
     update(id: number, patch: Partial<Omit<Session, 'id'>>): Session | null {
@@ -114,13 +137,10 @@ export function createRepos(db: DB) {
       if (!cur) return null
       const n = { ...cur, ...patch }
       if (n.startTs !== cur.startTs || n.endTs !== cur.endTs) assertValid(n, id)
-      db.prepare('UPDATE sessions SET start_ts=?, end_ts=?, source=?, note=?, project_id=? WHERE id=?').run(
-        n.startTs,
-        n.endTs,
-        n.source,
-        n.note,
-        n.projectId,
-        id
+      guarded(() =>
+        db
+          .prepare('UPDATE sessions SET start_ts=?, end_ts=?, source=?, note=?, project_id=? WHERE id=?')
+          .run(n.startTs, n.endTs, n.source, n.note, n.projectId, id)
       )
       return getSession(id)
     },

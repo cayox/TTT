@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { migrations } from './migrations'
+import { BRANCH_V7, BRANCH_V7_TO_V6, migrations } from './migrations'
 import { backup } from './backup'
 
 export type DB = Database.Database
@@ -22,6 +22,16 @@ export class DbOpenError extends Error {
     super(message, options)
     this.name = 'DbOpenError'
   }
+}
+
+const hasTable = (db: DB, name: string): boolean => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name)
+
+/**
+ * True for a database of the unreleased build that used version 7 for a schedule history (see
+ * migrations.ts): user_version 7, a `schedule_versions` table and no `schedule`. Reads only.
+ */
+export function isBranchV7(db: DB): boolean {
+  return db.pragma('user_version', { simple: true }) === BRANCH_V7 && hasTable(db, 'schedule_versions') && !hasTable(db, 'schedule')
 }
 
 const reason = (e: unknown): string => String((e as Error)?.message ?? e)
@@ -52,7 +62,8 @@ export function openUnmigrated(file: string): DB {
     closeQuietly(db)
     throw new DbOpenError('unreadable', `TTT's database file cannot be read (${reason(e)}). It may be damaged or not a TTT database.`, { cause: e })
   }
-  if (version > SCHEMA_VERSION) {
+  // That old branch's version 7 is turned back into 6 by upgradeDb; it is not from a newer TTT.
+  if (version > SCHEMA_VERSION && !isBranchV7(db)) {
     closeQuietly(db)
     throw new DbOpenError(
       'newer',
@@ -76,9 +87,10 @@ export function openUnmigrated(file: string): DB {
  */
 export function upgradeDb(db: DB, file: string, opts: { backupDir?: string } = {}): void {
   const version = db.pragma('user_version', { simple: true }) as number
-  if (opts.backupDir && file !== ':memory:' && version > 0 && version < SCHEMA_VERSION) {
+  const branch = isBranchV7(db)
+  if (opts.backupDir && file !== ':memory:' && version > 0 && (version < SCHEMA_VERSION || branch)) {
     try {
-      backup(db, opts.backupDir, 'migration', Date.now(), `v${version}`)
+      backup(db, opts.backupDir, 'migration', Date.now(), branch ? `v${version}-schedule-history` : `v${version}`)
     } catch (e) {
       closeQuietly(db)
       throw new DbOpenError(
@@ -103,12 +115,21 @@ export function openDb(file: string, opts: { backupDir?: string } = {}): DB {
   return db
 }
 
-/** Runs the missing migrations in one transaction, so a failure leaves the schema as it was. */
+/**
+ * Runs the missing migrations in one transaction, so a failure leaves the schema as it was. A
+ * database of the old branch's version 7 is first turned back into version 6, in the same
+ * transaction, so it is never read as a version 7 of this line.
+ */
 export function migrate(db: DB): void {
-  const current = db.pragma('user_version', { simple: true }) as number
+  const branch = isBranchV7(db)
+  const current = branch ? BRANCH_V7 - 1 : (db.pragma('user_version', { simple: true }) as number)
   if (current > SCHEMA_VERSION) throw new Error(`database version ${current} is newer than ${SCHEMA_VERSION}`)
-  if (current === SCHEMA_VERSION) return
+  if (current === SCHEMA_VERSION && !branch) return
   db.transaction(() => {
+    if (branch) {
+      db.exec(BRANCH_V7_TO_V6)
+      db.pragma(`user_version = ${BRANCH_V7 - 1}`)
+    }
     for (let v = current; v < SCHEMA_VERSION; v++) db.exec(migrations[v])
     db.pragma(`user_version = ${SCHEMA_VERSION}`)
   })()

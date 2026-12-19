@@ -37,7 +37,9 @@ One SQLite database, `ttt.db` in the app's user data folder (`~/Library/Applicat
 
 `source = 'wifi'` marks any session that automatic tracking started, whether by Wi-Fi or by work place; the UI labels it "Auto".
 
-Sessions are checked before they are written: they end after they start, do not overlap, do not lie in the future, and at most one runs. The same rules apply to an imported JSON file, which imports whole or not at all.
+Sessions are checked before they are written: they end after they start, do not overlap, do not lie in the future, and at most one runs. The same rules apply to an imported JSON file, which imports whole or not at all. Since schema version 6 the database enforces the simple ones itself (CHECK constraints on sessions, the schedule and days off, and a unique index that allows one running session), so no bug can write a backwards session or a second timer.
+
+Schema version 7 is reserved: an unreleased build used it for a schedule history and left databases and daily backups at that version. TTT recognizes such a file by its tables and turns it back into version 6, after the usual safety copy, before it looks at the version; any other version 7 is refused as coming from a newer TTT. The next migration is number 8 (see the comment in `migrations.ts`).
 
 Monthly hours live in settings as `projectHours`: per project, a list of changes "from month X on, N minutes a month", oldest first. Older formats (one total, or a map per project) are upgraded at startup and on import.
 

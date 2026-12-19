@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The database now refuses impossible sessions and days itself: a session that ends before it starts, a second running timer, a day off of an unknown kind or more than 24 hours a day. The upgrade repairs any such rows first (a second running session ends where the newer one began, an empty or backwards one becomes one second long), and saves a backup before it runs.
+
+### Fixed
+
+- Daily backups written by an unreleased test build (database version 7) can be restored again. TTT turns them back into the current format, taking each weekday's newest hours, instead of refusing them as coming from a newer TTT.
+
 ## [0.6.0-beta.1] - 2026-12-17
 
 ### Added

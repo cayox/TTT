@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { openDb } from './index'
 import { createRepos, type Repos } from './repos'
 import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS } from '@shared/types'
+import { SessionError } from '@shared/validate'
 
 let r: Repos
 beforeEach(() => {
@@ -156,5 +157,30 @@ describe('rounded tracking', () => {
     r.settings.set({ trackRounding: 'up', timeStep: 15 })
     expect(r.sessions.add(s).endTs).toBe(s.endTs)
     expect(r.sessions.lastEnd()).toBe(s.endTs)
+  })
+})
+
+describe('the schema constraints (migration 6)', () => {
+  it('never reach the user as raw SQLite errors on the paths that could hit them', () => {
+    const running = r.sessions.start('manual', 10000)
+    // Starting again returns the running session instead of a second one.
+    expect(r.sessions.start('wifi', 20000).id).toBe(running.id)
+    // A second running session is refused before the unique index sees it.
+    expect(() => r.sessions.add({ startTs: 1000, endTs: null, source: 'manual' })).toThrow(SessionError)
+    r.sessions.stop(70000)
+    const done = r.sessions.add({ startTs: 100000, endTs: 200000, source: 'manual' })
+    // Editing a session to end at or before its start is refused, and the row stays as it was.
+    expect(() => r.sessions.update(done.id, { endTs: 100000 })).toThrow(/end must be after the start/)
+    expect(() => r.sessions.update(done.id, { endTs: 50000 })).toThrow(SessionError)
+    expect(r.sessions.list(0, 300000).find((s) => s.id === done.id)?.endTs).toBe(200000)
+    // Reopening a finished session while another runs is refused.
+    r.sessions.start('manual', 300000)
+    expect(() => r.sessions.update(done.id, { endTs: null })).toThrow(/already running/)
+  })
+  it('turn a write that slips past the checks into a SessionError', () => {
+    const s = r.sessions.add({ startTs: 1000, endTs: 2000, source: 'manual' })
+    // Only the source changes, so the time checks are skipped and the CHECK constraint answers.
+    expect(() => r.sessions.update(s.id, { source: 'calendar' as 'manual' })).toThrow(SessionError)
+    expect(r.sessions.list(0, 3000)[0].source).toBe('manual')
   })
 })

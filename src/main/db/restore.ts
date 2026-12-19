@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, openSync, renameSync, unlinkSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { SCHEMA_VERSION } from './index'
+import { SCHEMA_VERSION, isBranchV7 } from './index'
 import { integrity, listBackups, type BackupFile } from './backup'
 
 const SIDECARS = ['-wal', '-shm', '-journal']
@@ -33,7 +33,8 @@ export function checkDbFile(file: string): { ok: boolean; detail: string } {
   try {
     db = new Database(file, { readonly: true, fileMustExist: true })
     const version = db.pragma('user_version', { simple: true }) as number
-    if (version > SCHEMA_VERSION) return { ok: false, detail: `it is from a newer version of TTT (database version ${version})` }
+    // The old branch's version 7 is fine: it is turned back into version 6 when opened.
+    if (version > SCHEMA_VERSION && !isBranchV7(db)) return { ok: false, detail: `it is from a newer version of TTT (database version ${version})` }
     return integrity(db)
   } catch (e) {
     return { ok: false, detail: String((e as Error)?.message ?? e) }

@@ -14,6 +14,8 @@ import { createDataTools } from './data'
 import { openDb, type DB } from './db'
 import { createRepos, type Repos } from './db/repos'
 import { backup, listBackups } from './db/backup'
+import { replaceAll } from './db/replace'
+import type { DataDump } from '@shared/data'
 import type { ImportResult, Session } from '@shared/types'
 
 let dir: string
@@ -175,7 +177,11 @@ describe('export and import', () => {
       ['a session running for days at the export', (d) => d.sessions.push(s(2, day(5), null)), /running for more than 24 hours/],
       ['an impossible date', (d) => d.overrides.push({ date: '2026-13-45', kind: 'sick', expectedMinutes: null }), /2026-13-45: .*not a date/],
       ['negative expected minutes', (d) => d.overrides.push({ date: '2026-12-01', kind: 'custom', expectedMinutes: -600 }), /expected minutes/],
-      ['an unknown kind of day', (d) => d.overrides.push({ date: '2026-12-02', kind: 'party', expectedMinutes: null }), /unknown kind/]
+      ['an unknown kind of day', (d) => d.overrides.push({ date: '2026-12-02', kind: 'party', expectedMinutes: null }), /unknown kind/],
+      // The rules the database itself enforces since schema version 6.
+      ['a session that ends where it starts', (d) => d.sessions.push(s(2, day(2) + 8 * H, day(2) + 8 * H)), /end must be after the start/],
+      ['two running sessions', (d) => d.sessions.push(s(2, day(1) - 2 * H, null), s(3, day(1) - H, null)), /more than one session is running/],
+      ['a schedule beyond 24 hours a day', (d) => (d.schedule[0] = 1441), /weekly schedule/]
     ]
     for (const [what, change, message] of cases)
       it(what, async () => {
@@ -188,6 +194,15 @@ describe('export and import', () => {
         expect(snapshot(b.r)).toEqual(before)
         expect(listBackups(b.backupDir)).toEqual([])
       })
+    it('rolls back a replace that the database refuses, even when the checks were skipped', () => {
+      const b = setup('b')
+      fill(b.r)
+      const before = snapshot(b.r)
+      const d = base() as unknown as DataDump
+      d.sessions.push({ id: 2, startTs: day(2) + 8 * H, endTs: day(2) + 8 * H, source: 'manual', note: '', projectId: 1 })
+      expect(() => replaceAll(b.db, b.r, d)).toThrow(/CHECK/)
+      expect(snapshot(b.r)).toEqual(before)
+    })
     it('names the first few problems and how many more there are', async () => {
       const b = setup('b')
       const d = base()
