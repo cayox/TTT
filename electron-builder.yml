@@ -10,6 +10,8 @@ files:
   # better-sqlite3 ships prebuilt binaries for every platform; keep the macOS ones, drop sources.
   - '!node_modules/better-sqlite3/{deps,src,build}/**'
   - '!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*'
+  # ...and of those only the one for the architecture being packaged (${arch} is arm64 or x64).
+  - '!node_modules/better-sqlite3/prebuilds/darwin-!(${arch}).node'
 # Prebuilt binaries are loaded per arch at runtime, so there is nothing to compile.
 npmRebuild: false
 # better-sqlite3's native binding cannot load from inside the asar archive.

@@ -122,8 +122,8 @@ jobs:
             found=$((found + 1))
             arch=$(lipo -archs "$app/Contents/MacOS/TTT")
             case "$arch" in
-              arm64) node_arch=arm64 ;;
-              x86_64) node_arch=x64 ;;
+              arm64) node_arch=arm64 other_arch=x64 ;;
+              x86_64) node_arch=x64 other_arch=arm64 ;;
               *) echo "$app: unexpected architecture '$arch'"; exit 1 ;;
             esac
             echo "== $app ($arch)"
@@ -133,6 +133,7 @@ jobs:
             sqlite="$app/Contents/Resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/darwin-$node_arch.node"
             [ -f "$sqlite" ] || { echo "missing: $sqlite"; exit 1; }
             lipo -archs "$sqlite" | grep -qw "$arch" || { echo "$sqlite is not built for $arch"; exit 1; }
+            [ ! -e "${sqlite%/*}/darwin-$other_arch.node" ] || { echo "$app also ships the $other_arch SQLite binding"; exit 1; }
             fuses=$(npx --no-install @electron/fuses read --app "$app")
             echo "$fuses"
             for fuse in RunAsNode EnableNodeOptionsEnvironmentVariable EnableNodeCliInspectArguments; do
