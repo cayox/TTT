@@ -1,0 +1,13 @@
+{
+  // Renderer: the DOM, no Node. Shared logic is compiled here too, so it cannot use either; its
+  // tests run in Node and are checked by tsconfig.node.json.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    "paths": { "@shared/*": ["./src/shared/*"], "@/*": ["./src/renderer/src/*"] }
+  },
+  "include": ["src/renderer/src", "src/shared"],
+  "exclude": ["src/shared/**/*.test.ts"]
+}

@@ -22,17 +22,17 @@ export function ErrorScreen({ title, message, action, onAction }: { title: strin
  * "Reload" mounts the page again from scratch.
  */
 export class PageBoundary extends Component<{ children: ReactNode }, { error: Error | null; attempt: number }> {
-  state = { error: null as Error | null, attempt: 0 }
+  override state = { error: null as Error | null, attempt: 0 }
 
   static getDerivedStateFromError(error: Error): { error: Error } {
     return { error }
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error(error, info.componentStack)
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.error)
       return (
         <ErrorScreen
