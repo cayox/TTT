@@ -38,7 +38,7 @@ export function checkDbFile(file: string): { ok: boolean; detail: string } {
     const { ok, detail } = integrity(db)
     return { ok, detail }
   } catch (e) {
-    return { ok: false, detail: String((e as Error)?.message ?? e) }
+    return { ok: false, detail: String((e as { message?: unknown } | null)?.message ?? e) }
   } finally {
     db?.close()
   }

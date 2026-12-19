@@ -136,12 +136,12 @@ describe('rangeStats', () => {
   })
   it('starts no earlier than the first session', () => {
     // First session Tuesday 1 December, now Saturday 19 December, 8 h on weekdays, every workday worked in full.
-    const first = t(2026, 12, 1, 9)
-    const now = t(2026, 12, 19, 12)
+    const firstSession = t(2026, 12, 1, 9)
+    const nowAt = t(2026, 12, 19, 12)
     const worked: Session[] = []
     for (let d = '2026-12-01'; d < '2026-12-19'; d = addDays(d, 1))
       if (weekdayIndex(d) < 5) worked.push(sess(startOfDay(d) + 9 * 3600000, startOfDay(d) + 17 * 3600000, worked.length + 1))
-    const r = rangeStats('30d', worked, sched(), S, now, first)
+    const r = rangeStats('30d', worked, sched(), S, nowAt, firstSession)
     // 30 days back reach Friday 20 November; before, its 7 weekdays to 30 November each read -8:00.
     expect(r.days[0].date).toBe('2026-12-01')
     expect(r.days).toHaveLength(19)
@@ -151,10 +151,10 @@ describe('rangeStats', () => {
     expect(r.undertimeDays).toBe(0) // was 7
     expect(r.avgWorkedPerWorkday).toBe(480) // was 14 * 480 / 21 = 5:20
     // The same as the all-time balance, and every longer range is the same range.
-    expect(totalBalance(worked, sched(), S, now, first)).toBe(0)
-    for (const range of ['90d', '1y', 'all'] as const) expect(rangeStats(range, worked, sched(), S, now, first).days).toHaveLength(19)
+    expect(totalBalance(worked, sched(), S, nowAt, firstSession)).toBe(0)
+    for (const range of ['90d', '1y', 'all'] as const) expect(rangeStats(range, worked, sched(), S, nowAt, firstSession).days).toHaveLength(19)
     // Without a first session known (Today's week), the range is not cut.
-    expect(rangeStats('30d', worked, sched(), S, now, null).days).toHaveLength(30)
+    expect(rangeStats('30d', worked, sched(), S, nowAt, null).days).toHaveLength(30)
   })
   it('empty data', () => {
     const r = rangeStats('all', [], sched(), S, now, null)

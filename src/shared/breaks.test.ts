@@ -65,7 +65,7 @@ describe('finishPlan (Finish around)', () => {
     // 7:00 worked, no break: counted 6:30, but 1:00 more and the break are enough (was 2:00).
     expect(day(420, 0, true)).toEqual({ at: now + 1.5 * H, breakMin: 30 })
     // With the break already taken, only the time is left.
-    expect(day(420, 30, true)).toEqual({ at: now + 1 * H, breakMin: 0 })
+    expect(day(420, 30, true)).toEqual({ at: now + H, breakMin: 0 })
     expect(day(420, 20, true)).toEqual({ at: now + 70 * M, breakMin: 10 })
   })
   it('works on through a deduction once the tracked time covers the target', () => {

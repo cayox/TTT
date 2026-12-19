@@ -51,6 +51,7 @@ export function sessionProblemUpTo(
   if (own) return own
   // Overlaps over the whole session, in sessionProblem's words: asked about the stretch that meets the first clash.
   const clash = others.filter((o) => intersects(s.startTs, end, o.startTs, o.endTs ?? Math.max(now, o.startTs + 1))).sort((x, y) => x.startTs - y.startTs)[0]
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- [0] is undefined when no session clashes
   if (!clash) return null
   const from = Math.max(s.startTs, clash.startTs)
   return sessionProblem({ startTs: from, endTs: Math.min(end, from + MAX_SESSION_MS) }, [clash], now, aheadMs) ?? 'It overlaps another session'
@@ -147,7 +148,9 @@ export function checkDump(text: string, now = Date.now()): CheckedDump {
   // Overlaps, in start order: each session against the latest end so far.
   let last: Session | null = null
   for (const s of [...sessions].sort((a, b) => a.startTs - b.startTs || a.id - b.id)) {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- every stored session got an end time above, so it is set here
     if (last && s.startTs < last.endTs!) problems.push(`session ${s.id} overlaps session ${last.id}`)
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- every stored session got an end time above, so it is set here
     if (!last || s.endTs! > last.endTs!) last = s
   }
 
@@ -182,6 +185,7 @@ export function checkDump(text: string, now = Date.now()): CheckedDump {
       version: typeof v.version === 'string' ? v.version : '',
       sessions,
       projects,
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- a null schedule always adds a problem above, so the throw comes first
       schedule: schedule!,
       overrides,
       settings: isObj(v.settings) ? v.settings : {}
@@ -288,7 +292,9 @@ export function reportDailyCsv(r: MonthReport, style: CsvStyle = COMMA): string 
           d.date,
           WEEKDAY_SHORT[d.weekday],
           d.kind ? KIND_NAMES[d.kind] : '',
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- segments[0] is undefined for a day without segments
           first ? formatClock(first.startTs) : '',
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- segments[length - 1] is undefined for a day without segments
           last && !last.running ? formatClock(last.endTs) : '',
           Math.round(d.breakMin),
           d.countedMin,

@@ -10,14 +10,30 @@ const flat = (items: MenuItemConstructorOptions[]): string[] =>
 
 describe('application menu', () => {
   it('has no reload or developer tools in the packaged app', () => {
-    const items = flat(appMenuTemplate({ dev: false, openSettings: () => {} }))
+    const items = flat(
+      appMenuTemplate({
+        dev: false,
+        openSettings: () => {
+          /* not used by this test */
+        }
+      })
+    )
     expect(items).not.toContain('reload')
     expect(items).not.toContain('forceReload')
     expect(items).not.toContain('toggleDevTools')
     expect(items).toEqual(expect.arrayContaining(['editMenu', 'quit', 'close', 'Settings…']))
   })
   it('keeps them in development', () => {
-    expect(flat(appMenuTemplate({ dev: true, openSettings: () => {} }))).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
+    expect(
+      flat(
+        appMenuTemplate({
+          dev: true,
+          openSettings: () => {
+            /* not used by this test */
+          }
+        })
+      )
+    ).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
   })
   it('opens Settings with ⌘,', () => {
     const openSettings = vi.fn()

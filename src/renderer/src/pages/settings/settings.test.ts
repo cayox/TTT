@@ -33,7 +33,7 @@ describe('settings patches', () => {
 
 describe('releaseNote', () => {
   it('shows a badge for pre-releases only', () => {
-    expect(releaseNote('0.5.0-beta.1')).toEqual({ badge: 'Beta', text: expect.stringMatching(/^TTT is in beta\./) })
+    expect(releaseNote('0.5.0-beta.1')).toEqual({ badge: 'Beta', text: expect.stringMatching(/^TTT is in beta\./) as string })
     expect(releaseNote('1.0.0-rc.2').badge).toBe('RC')
     expect(releaseNote('1.0.0-alpha').badge).toBe('Alpha')
     expect(releaseNote('1.0.0-nightly.3').badge).toBe('Pre-release')

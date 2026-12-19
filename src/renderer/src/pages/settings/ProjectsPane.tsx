@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Archive, ArrowCounterClockwise, Plus, Star, Trash } from '@phosphor-icons/react'
+import { ArchiveIcon, ArrowCounterClockwiseIcon, PlusIcon, StarIcon, TrashIcon } from '@phosphor-icons/react'
 import { Badge, Button, ColorPicker, DurationField, IconButton, Input, Modal, ProjectDot, cx } from '../../components/ui'
 import { resolveDefault, useTracker } from '../../lib/tracker'
 import { errorText, useToast } from '../../lib/toast'
@@ -136,7 +136,7 @@ function ProjectRow({
         {onHours && <MonthlyHoursField project={project} changes={hours} onChange={onHours} />}
         <div className="flex w-[11.5rem] shrink-0 items-center justify-end gap-1">
           {project.archived ? (
-            <Button size="sm" variant="ghost" icon={<ArrowCounterClockwise size={13} />} onClick={() => void restore()}>
+            <Button size="sm" variant="ghost" icon={<ArrowCounterClockwiseIcon size={13} />} onClick={() => void restore()}>
               Restore
             </Button>
           ) : (
@@ -145,16 +145,16 @@ function ProjectRow({
                 <Badge tone="accent">Default</Badge>
               ) : (
                 <IconButton size="sm" label={`Make ${project.name} the default`} onClick={onMakeDefault}>
-                  <Star size={14} />
+                  <StarIcon size={14} />
                 </IconButton>
               )}
               {deletable ? (
                 <IconButton size="sm" label={`Delete ${project.name}`} disabled={isDefault} onClick={() => setConfirming(true)}>
-                  <Trash size={14} />
+                  <TrashIcon size={14} />
                 </IconButton>
               ) : (
                 <IconButton size="sm" label={`Archive ${project.name}`} disabled={isDefault} onClick={() => void archive()}>
-                  <Archive size={14} />
+                  <ArchiveIcon size={14} />
                 </IconButton>
               )}
             </>
@@ -168,7 +168,10 @@ function ProjectRow({
             colors={PROJECT_COLORS}
             value={project.color}
             // A click picks and closes; arrow keys keep the picker open to go on choosing.
-            onChange={(c, via) => (void update({ color: c }), via === 'pointer' && setPicking(false))}
+            onChange={(c, via) => {
+              void update({ color: c })
+              if (via === 'pointer') setPicking(false)
+            }}
           />
         </div>
       )}
@@ -182,7 +185,7 @@ function ProjectRow({
             <Button variant="secondary" size="sm" onClick={() => setConfirming(false)}>
               Cancel
             </Button>
-            <Button variant="danger" size="sm" icon={<Trash size={13} />} onClick={() => void remove()}>
+            <Button variant="danger" size="sm" icon={<TrashIcon size={13} />} onClick={() => void remove()}>
               Delete
             </Button>
           </>
@@ -208,7 +211,7 @@ export function ProjectsPane({ settings, patch, patchFrom, patchHours }: Setting
     let live = true
     window.api['projects:usage']().then(
       (u) => live && setUsage(u),
-      (e) => live && toast.error("Couldn't count the sessions per project", { id: 'project-usage', description: errorText(e) })
+      (e: unknown) => live && toast.error("Couldn't count the sessions per project", { id: 'project-usage', description: errorText(e) })
     )
     return () => {
       live = false
@@ -235,6 +238,7 @@ export function ProjectsPane({ settings, patch, patchFrom, patchHours }: Setting
       toast.error(`Couldn't add ${n}`, { description: errorText(e) })
     }
   }
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a Record lookup: a project may have no hours entry at runtime
   const restored = (id: number) => () => void patchHours((h) => (h[String(id)] ? { ...h, [String(id)]: resumeHours(h[String(id)], nextMonth) } : h))
   // A deleted project leaves nothing behind: its (zero) hours and any network or place pointing to it go too.
   const removed = (id: number) => () =>
@@ -301,7 +305,7 @@ export function ProjectsPane({ settings, patch, patchFrom, patchHours }: Setting
         <Button
           type="submit"
           size="sm"
-          icon={<Plus size={13} />}
+          icon={<PlusIcon size={13} />}
           disabled={!draft.trim() || draftHours === null}
           title={draft.trim() && draftHours === null ? 'Set the monthly hours first (0 is fine)' : undefined}
         >
@@ -314,7 +318,18 @@ export function ProjectsPane({ settings, patch, patchFrom, patchHours }: Setting
         )}
       </form>
       {showArchived &&
-        archived.map((p) => <ProjectRow key={p.id} project={p} isDefault={false} used={usedBy(p.id)} onMakeDefault={() => {}} onRestored={restored(p.id)} />)}
+        archived.map((p) => (
+          <ProjectRow
+            key={p.id}
+            project={p}
+            isDefault={false}
+            used={usedBy(p.id)}
+            onMakeDefault={() => {
+              /* ignore: archived projects cannot be made the default */
+            }}
+            onRestored={restored(p.id)}
+          />
+        ))}
     </Section>
   )
 }

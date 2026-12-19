@@ -43,7 +43,7 @@ describe('intervals', () => {
   })
   it('finds overlapping sessions, running ones until now', () => {
     const list = [s(1, at(8), at(12)), s(2, at(11), at(13)), s(3, at(14), at(15)), s(4, at(16), null), s(5, at(16, 30), at(16, 45))]
-    expect([...overlappingIds(list, at(17))].sort()).toEqual([1, 2, 4, 5])
+    expect([...overlappingIds(list, at(17))].sort((a, b) => a - b)).toEqual([1, 2, 4, 5])
   })
   it('counts overlapping time once per day', () => {
     expect(workedMinutesByDay([s(1, at(8), at(12)), s(2, at(11), at(13))], at(20))['2026-11-02']).toBe(300)

@@ -19,6 +19,7 @@ export const isDayOff =
   (date: string): boolean => {
     const ov = d.overrides.list(date, date)[0]
     // A marker of your own wins: a public holiday marked 'custom' is a workday.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- [0] is undefined when there is no override
     if (ov) return OFF_KINDS.has(ov.kind)
     return d.isHoliday?.(date) ?? false
   }

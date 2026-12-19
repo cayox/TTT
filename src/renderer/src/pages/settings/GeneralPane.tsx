@@ -55,12 +55,14 @@ export function GeneralPane({ settings, patch, theme, setTheme }: SettingsProps 
   const [whatsNew, setWhatsNew] = useState(false)
   const updates = useUpdates()
   useEffect(() => {
-    window.api['app:version']().then(setVersion, () => {})
+    window.api['app:version']().then(setVersion, () => {
+      /* ignore: the version stays blank */
+    })
   }, [])
   const about = releaseNote(version)
 
   const updateState = updates.state
-  const available = updateState && updateState.releases.length ? updateState.releases[0] : null
+  const available = updateState?.releases.length ? updateState.releases[0] : null
   const checking = updateState?.phase === 'checking'
   const lastCheck = updateState?.lastCheck ? dateTime(updateState.lastCheck) : null
 
@@ -74,7 +76,7 @@ export function GeneralPane({ settings, patch, theme, setTheme }: SettingsProps 
             value={theme}
             onChange={(t) => {
               setTheme(t)
-              patch({ theme: t })
+              void patch({ theme: t })
             }}
             options={[
               { value: 'system', label: 'System' },

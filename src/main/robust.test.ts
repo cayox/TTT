@@ -24,8 +24,11 @@ function away(over: Partial<AwayDeps> & { session?: Session | null } = {}) {
     current: () => cur,
     idleMinutes: () => 15,
     maxSessionHours: () => 12,
-    ask: vi.fn(async () => 'dropContinue' as const),
-    stopAt: (ts) => (calls.push(`stop@${ts / M}`), cur && (cur = { ...cur, endTs: ts })),
+    ask: vi.fn(async () => Promise.resolve('dropContinue' as const)),
+    stopAt: (ts) => {
+      calls.push(`stop@${ts / M}`)
+      if (cur) cur = { ...cur, endTs: ts }
+    },
     resumeAt: (ts) => void calls.push(`resume@${ts / M}`),
     onForgotten: (e) => void calls.push(`forgotten:${e.kind}`),
     ...over
@@ -35,7 +38,10 @@ function away(over: Partial<AwayDeps> & { session?: Session | null } = {}) {
     w,
     deps,
     calls,
-    set: (n: number, i: number) => ((now = n), (idle = i)),
+    set: (n: number, i: number) => {
+      now = n
+      idle = i
+    },
     stopped: () => cur?.endTs
   }
 }
@@ -73,7 +79,7 @@ describe('away watcher', () => {
     await vi.waitFor(() => expect(a.deps.ask).toHaveBeenCalledWith(expect.objectContaining({ from: 12 * H })))
   })
   it('keeps the time when you say it was work', async () => {
-    const a = away({ ask: vi.fn(async () => 'keep' as const) })
+    const a = away({ ask: vi.fn(async () => Promise.resolve('keep' as const)) })
     a.set(12 * H, 20 * 60)
     a.w.tick()
     a.set(12 * H + 30 * M, 0)

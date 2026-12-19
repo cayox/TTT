@@ -172,7 +172,10 @@ export function DataPane({ settings, patch }: SettingsProps) {
             size="sm"
             variant="secondary"
             onClick={async () => {
-              if (await run(async () => window.api['data:backupNow'](), 'Backup failed')) (toast.success('Backup saved', { id: 'data' }), load())
+              if (await run(async () => window.api['data:backupNow'](), 'Backup failed')) {
+                toast.success('Backup saved', { id: 'data' })
+                load()
+              }
             }}
           >
             Back up now

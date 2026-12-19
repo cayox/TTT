@@ -17,6 +17,7 @@ export function parseTttUrl(raw: string): UrlAction | null {
   if (u.protocol !== 'ttt:') return null
   // ttt://start parses with "start" as the host; ttt:start as the path.
   const verb = (u.host || u.pathname.replace(/^\/+/, '')).toLowerCase()
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty project name must fall back to null too
   if (verb === 'start') return { kind: 'start', project: u.searchParams.get('project')?.trim() || null }
   if (verb === 'pause' || verb === 'stop') return { kind: 'pause' }
   if (verb === 'toggle') return { kind: 'toggle' }

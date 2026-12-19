@@ -41,7 +41,7 @@ export function createDataTools(o: {
       return o.saveText(parent, 'Export all data', `TTT data ${dateKey(Date.now())}.json`, 'json', JSON.stringify(dump(), null, 2))
     },
     async exportCsv(parent: BrowserWindow | null): Promise<string | null> {
-      const text = `﻿${sessionsCsv(r.sessions.list(0, Number.MAX_SAFE_INTEGER), r.projects.list(), Date.now(), csvStyle(r.settings.get().csvFormat))}`
+      const text = `\uFEFF${sessionsCsv(r.sessions.list(0, Number.MAX_SAFE_INTEGER), r.projects.list(), Date.now(), csvStyle(r.settings.get().csvFormat))}`
       return o.saveText(parent, 'Export all sessions as CSV', `TTT sessions ${dateKey(Date.now())}.csv`, 'csv', text)
     },
     /**

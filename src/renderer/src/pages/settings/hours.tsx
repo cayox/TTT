@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useToast } from '../../lib/toast'
-import { ClockCounterClockwise, Plus, X } from '@phosphor-icons/react'
+import { ClockCounterClockwiseIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
 import { Badge, Button, DurationField, IconButton, ProjectLabel } from '../../components/ui'
 import { monthLabel } from '../../lib/dates'
 import type { Project } from '../../../../shared/types'
@@ -78,7 +78,9 @@ export function ProjectHoursRow({
         <div className="flex shrink-0 items-center gap-2">
           {next && !open && (
             <span className="text-xs text-muted">
-              {formatDurationLong(next.min)} from {monthLabel(next.from!)}
+              {formatDurationLong(next.min)} from{' '}
+              {/* eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the find() above only returns changes with a from */}
+              {monthLabel(next.from!)}
             </span>
           )}
           {project.archived ? (
@@ -93,7 +95,7 @@ export function ProjectHoursRow({
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
             >
-              <ClockCounterClockwise size={14} />
+              <ClockCounterClockwiseIcon size={14} />
             </IconButton>
           )}
         </div>
@@ -121,13 +123,13 @@ export function ProjectHoursRow({
               {i === inEffect && <Badge tone="accent">Now</Badge>}
               {list.length > 1 && (
                 <IconButton size="sm" label="Remove this change" onClick={() => onChange(list.filter((_, j) => j !== i))}>
-                  <X size={12} />
+                  <XIcon size={12} />
                 </IconButton>
               )}
             </li>
           ))}
           <li>
-            <Button variant="ghost" size="sm" icon={<Plus size={13} />} onClick={addChange}>
+            <Button variant="ghost" size="sm" icon={<PlusIcon size={13} />} onClick={addChange}>
               Hours change from a month on
             </Button>
           </li>
@@ -154,7 +156,10 @@ function MonthInput({ label, value, onCommit }: { label: string; value: string; 
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') commit()
-        if (e.key === 'Escape' && draft !== null) (e.stopPropagation(), setDraft(null))
+        if (e.key === 'Escape' && draft !== null) {
+          e.stopPropagation()
+          setDraft(null)
+        }
       }}
       className="no-drag tnum h-7 rounded-md border border-line-strong bg-raised-solid px-1.5 text-[13px] text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
     />

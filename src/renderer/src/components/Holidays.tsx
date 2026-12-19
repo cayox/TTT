@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { CaretUpDown } from '@phosphor-icons/react'
+import { CaretUpDownIcon } from '@phosphor-icons/react'
 import { HOLIDAY_REGIONS, publicHolidays, type HolidayRegion } from '../../../shared/holidays'
 import { dayShort } from '../lib/dates'
 import { cx } from './ui'
@@ -26,7 +26,7 @@ export function HolidayRegionPicker({
     <div className={className}>
       <div className="no-drag relative flex h-8 w-60 items-center gap-1.5 rounded-md border border-line-strong bg-raised-solid pl-2.5 pr-2 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25">
         <span className={cx('min-w-0 flex-1 truncate text-[13px]', !value && 'text-faint')}>{label}</span>
-        <CaretUpDown size={12} className="shrink-0 text-faint" />
+        <CaretUpDownIcon size={12} className="shrink-0 text-faint" />
         <select
           aria-label="Public holidays of"
           value={value ?? OFF}

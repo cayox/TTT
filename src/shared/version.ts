@@ -22,7 +22,9 @@ function comparePre(a: (string | number)[], b: (string | number)[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const x = a[i],
       y = b[i]
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- index past the shorter array's end is undefined at runtime
     if (x === undefined) return -1
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- index past the shorter array's end is undefined at runtime
     if (y === undefined) return 1
     if (x === y) continue
     // Numeric identifiers rank below alphanumeric ones and compare as numbers.

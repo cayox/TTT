@@ -108,6 +108,7 @@ export function cleanPatch(patch: Record<string, unknown>): {
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined) continue
     const check = (CHECK as Record<string, (v: unknown) => unknown>)[k]
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: a key with no checker is undefined at runtime
     const ok = check?.(v)
     if (ok === undefined) rejected.push(k)
     else clean[k] = ok

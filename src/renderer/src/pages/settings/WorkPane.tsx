@@ -37,6 +37,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
 
   const activeProjects = projects.filter((p) => !p.archived)
   // Archived projects stay listed while they have hours, so when they ended can be corrected.
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: the key may be missing at runtime
   const hoursProjects = [...activeProjects, ...projects.filter((p) => p.archived && settings.projectHours[String(p.id)]?.length)]
   const projectHoursTotal = monthlyMinutes(
     settings.projectHours,
@@ -91,7 +92,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
               value={balanceDir}
               onChange={(v) => {
                 setUnderPicked(v === 'under')
-                if (settings.startingBalance) patch({ startingBalance: (v === 'under' ? -1 : 1) * Math.abs(settings.startingBalance) })
+                if (settings.startingBalance) void patch({ startingBalance: (v === 'under' ? -1 : 1) * Math.abs(settings.startingBalance) })
               }}
               options={[
                 { value: 'over', label: 'Overtime' },

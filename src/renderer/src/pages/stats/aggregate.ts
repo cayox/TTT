@@ -29,7 +29,9 @@ export function chartPoints(days: DayStat[], range: Range, delta: boolean, weekS
     m.d += s.deltaMin
     map.set(k, m)
   }
-  return [...map.entries()].sort().map(([k, m]) => ({ label: `${monthShort(k)} ${k.slice(2, 4)}`, value: pick(m.w, m.e, m.d), expected: m.e / 60 }))
+  return [...map.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([k, m]) => ({ label: `${monthShort(k)} ${k.slice(2, 4)}`, value: pick(m.w, m.e, m.d), expected: m.e / 60 }))
 }
 
 /** Average worked/expected minutes per weekday over days that were workdays or had work. */

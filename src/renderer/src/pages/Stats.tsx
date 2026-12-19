@@ -48,7 +48,7 @@ export function StatsPage() {
         setData({ range, stats, byProject, months })
         setError(null)
       },
-      (e) => live && setError({ range, message: errorText(e) })
+      (e: unknown) => live && setError({ range, message: errorText(e) })
     )
     return () => {
       live = false

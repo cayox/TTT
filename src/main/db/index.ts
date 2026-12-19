@@ -36,7 +36,7 @@ export function isBranchV7(db: DB): boolean {
   return db.pragma('user_version', { simple: true }) === BRANCH_V7 && hasTable(db, 'schedule_versions') && !hasTable(db, 'schedule')
 }
 
-const reason = (e: unknown): string => String((e as Error)?.message ?? e)
+const reason = (e: unknown): string => String((e as { message?: unknown } | null)?.message ?? e)
 const unreadable = (e: unknown, message: string): DbOpenError => new DbOpenError(isCorruption(e) ? 'damaged' : 'unreadable', message, { cause: e })
 const closeQuietly = (db: DB): void => {
   try {

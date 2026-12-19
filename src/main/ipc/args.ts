@@ -134,6 +134,7 @@ export const ARGS: Record<Channel, Check[]> = {
 /** Why the arguments for a channel are refused, or null when they are fine. Trailing undefineds count as missing. */
 export function badArgs(channel: Channel, args: unknown[]): string | null {
   const checks = ARGS[channel]
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the channel name comes from the renderer, so an unknown one is possible at runtime
   if (!checks) return `Unknown channel ${channel}`
   let n = args.length
   while (n > 0 && args[n - 1] === undefined) n--

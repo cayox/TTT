@@ -204,7 +204,9 @@ export function buildMonthReport(o: {
       future,
       breakMin: check.breakMin,
       deductedMin,
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: undefined for a day without shift work
       breakIssue: rules && !future && shiftWork[d] ? breakIssueText(checkBreaks(shiftWork[d])) : null,
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guarded by rest.has(d) in this same expression
       restIssue: !future && rest.has(d) ? `Only ${formatDuration(rest.get(d)!.restMin)} h rest before` : null,
       restDayWork: !future ? (restDays.get(d) ?? null) : null
     })

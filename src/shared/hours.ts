@@ -181,16 +181,19 @@ export function monthlyHoursFor(hours: ProjectHours, projectIds: number[]): (mon
 
 /** Whether any of the projects has monthly hours set; until one does, the weekly schedule is the target. */
 export function anyHoursSet(hours: ProjectHours, projectIds: number[]): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: undefined for a project with no hours
   return projectIds.some((id) => (hours[String(id)]?.length ?? 0) > 0)
 }
 
 /** Active projects whose monthly hours are not set yet (0 h counts as set). Monthly hours are required. */
 export function projectsWithoutHours(hours: ProjectHours, activeProjectIds: number[]): number[] {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: undefined for a project with no hours
   return activeProjectIds.filter((id) => !(hours[String(id)]?.length ?? 0))
 }
 
 /** Project id -> its monthly minutes in `month`, for the given projects that have hours set. */
 export function projectHoursIn(hours: ProjectHours, projectIds: number[], month: string): Record<string, number> {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: undefined for a project with no hours
   return Object.fromEntries(projectIds.filter((id) => hours[String(id)]?.length).map((id) => [String(id), hoursInMonth(hours[String(id)], month)]))
 }
 
@@ -230,6 +233,7 @@ export function endHours(changes: HoursChange[] | undefined, from: string): Hour
 export function resumeHours(changes: HoursChange[] | undefined, month: string): HoursChange[] {
   const list = changes ?? []
   const last = list[list.length - 1]
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- last is undefined for an empty list
   if (!last || list.length < 2 || last.min !== 0 || last.from === null) return list
   if (last.from >= month) return list.slice(0, -1)
   return normalizeChanges([...list, { from: month, min: list[list.length - 2].min }])

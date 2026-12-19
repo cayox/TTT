@@ -1,6 +1,7 @@
 import { formatClock, formatDelta, formatDuration } from '@shared/format'
 import { KIND_NAMES, dayLabel, type MonthReport, type ReportDay } from '@shared/report'
 
+// eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- c is always one of the matched characters, all in the map
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 /** Light-theme project palette (paper has no CSS variables from the app). */

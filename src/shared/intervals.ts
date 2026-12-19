@@ -11,6 +11,7 @@ export function union(list: Interval[]): Interval[] {
   const out: Interval[] = []
   for (const x of sorted) {
     const last = out[out.length - 1]
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- out[length - 1] is undefined while out is empty
     if (last && x.a <= last.b) last.b = Math.max(last.b, x.b)
     else out.push({ a: x.a, b: x.b })
   }

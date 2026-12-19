@@ -24,9 +24,12 @@ export function suggestProject(sessions: Session[], now: number, activeIds: numb
     const b = Math.min(s.endTs, day + tod + HOUR)
     if (b <= a) continue
     minutes.set(s.projectId, (minutes.get(s.projectId) ?? 0) + (b - a) / 60000)
-    ;(days.get(s.projectId) ?? days.set(s.projectId, new Set()).get(s.projectId)!).add(date)
+    const daySet = days.get(s.projectId) ?? new Set<string>()
+    days.set(s.projectId, daySet)
+    daySet.add(date)
   }
   let best: number | null = null
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- id comes from minutes, so its entry exists
   for (const [id, m] of minutes) if ((days.get(id)?.size ?? 0) >= 2 && (best === null || m > minutes.get(best)!)) best = id
   return best
 }

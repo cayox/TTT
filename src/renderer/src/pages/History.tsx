@@ -1,7 +1,17 @@
 import { holidayChecker, holidaysBetween, withHolidays } from '../../../shared/holidays'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { CalendarPlus, CaretDown, CaretLeft, CaretRight, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
+import {
+  CalendarPlusIcon,
+  CaretDownIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  XIcon
+} from '@phosphor-icons/react'
 import { Badge, Button, Card, IconButton, Input, NumberField, Page, ProjectLabel, ProjectSelect, Segmented, cx } from '../components/ui'
 import { SessionEditor } from '../components/SessionEditor'
 import { ExportMenu } from '../components/ExportMenu'
@@ -153,7 +163,7 @@ function DayRow({
         aria-expanded={open}
         className="no-drag flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken"
       >
-        <CaretDown size={14} className={cx('shrink-0 text-faint transition-transform duration-150', !open && '-rotate-90')} />
+        <CaretDownIcon size={14} className={cx('shrink-0 text-faint transition-transform duration-150', !open && '-rotate-90')} />
         <span className="w-28 shrink-0 text-[13px] font-medium">{fmtDay(stat.date)}</span>
         <span className="tnum flex-1 text-[13px] text-muted">
           {future ? (
@@ -236,10 +246,10 @@ function DayRow({
                 </span>
                 <span className="flex">
                   <IconButton size="sm" label="Edit session" onClick={() => setEditing(s.id)}>
-                    <PencilSimple size={14} />
+                    <PencilSimpleIcon size={14} />
                   </IconButton>
                   <IconButton size="sm" label="Delete session" onClick={() => void act.remove(s)}>
-                    <Trash size={14} />
+                    <TrashIcon size={14} />
                   </IconButton>
                 </span>
               </div>
@@ -255,7 +265,7 @@ function DayRow({
             />
           ) : (
             <div>
-              <Button size="sm" icon={<Plus size={13} />} onClick={() => setEditing('new')}>
+              <Button size="sm" icon={<PlusIcon size={13} />} onClick={() => setEditing('new')}>
                 Add session
               </Button>
             </div>
@@ -355,15 +365,15 @@ export function HistoryPage() {
   const { days, weeks, monthWorked, monthExpected, monthDelta } = useMemo(() => {
     // Days ahead are listed once marked or opened; they never count toward the totals.
     const marked = new Set([...overrides.map((o) => o.date), ...holidaysBetween(settings.holidayRegion, first, last).keys()])
-    const days = monthDays(first, last, today, workedMinutesByDay(sessions, Date.now(), settings), targets, (d) => marked.has(d) || d === openDate)
-    const counted = pastDays(days, today)
+    const monthRows = monthDays(first, last, today, workedMinutesByDay(sessions, Date.now(), settings), targets, (d) => marked.has(d) || d === openDate)
+    const counted = pastDays(monthRows, today)
     return {
-      days,
-      weeks: groupWeeks(days, settings.weekStart, today),
+      days: monthRows,
+      weeks: groupWeeks(monthRows, settings.weekStart, today),
       monthWorked: counted.reduce((a, b) => a + b.workedMin, 0),
       monthExpected: counted.reduce((a, b) => a + b.expectedMin, 0),
       // Today only counts once its target is met, like the running balance.
-      monthDelta: runningBalance(days, today)
+      monthDelta: runningBalance(monthRows, today)
     }
   }, [sessions, targets, settings, overrides, first, last, today, openDate])
 
@@ -401,10 +411,10 @@ export function HistoryPage() {
   const restFlags = useMemo(() => {
     const out = new Map<string, RestFlags>()
     if (!settings.breakRules) return out
-    const now = Date.now()
-    for (const v of restViolations(sessions, MIN_REST_MIN, now)) out.set(v.date, { restMin: v.restMin })
+    const nowMs = Date.now()
+    for (const v of restViolations(sessions, MIN_REST_MIN, nowMs)) out.set(v.date, { restMin: v.restMin })
     const isHoliday = holidayChecker(settings.holidayRegion)
-    for (const x of sundayWorkDays(sessions, isHoliday, now)) out.set(x.date, { ...out.get(x.date), restDay: x.kind })
+    for (const x of sundayWorkDays(sessions, isHoliday, nowMs)) out.set(x.date, { ...out.get(x.date), restDay: x.kind })
     return out
   }, [sessions, settings.breakRules, settings.holidayRegion])
 
@@ -475,13 +485,13 @@ export function HistoryPage() {
       }
       actions={
         <div className="flex items-center gap-1.5">
-          <Button icon={<CalendarPlus size={14} />} onClick={() => setTimeOff(true)}>
+          <Button icon={<CalendarPlusIcon size={14} />} onClick={() => setTimeOff(true)}>
             Add time off…
           </Button>
           <ExportMenu year={ym.y} month={ym.m} label={monthYear(ym.y, ym.m)} />
           <span aria-hidden className="mx-1 h-5 w-px bg-line-strong" />
           <IconButton label="Previous month (←)" onClick={() => shift(-1)}>
-            <CaretLeft size={16} />
+            <CaretLeftIcon size={16} />
           </IconButton>
           <Button
             disabled={isCurrent}
@@ -493,7 +503,7 @@ export function HistoryPage() {
             This month
           </Button>
           <IconButton label="Next month (→)" disabled={atMax} onClick={() => shift(1)}>
-            <CaretRight size={16} />
+            <CaretRightIcon size={16} />
           </IconButton>
         </div>
       }
@@ -513,7 +523,7 @@ export function HistoryPage() {
         <>
           <div className={cx('flex flex-wrap items-center gap-2', future && 'hidden')} role="search">
             <div className="relative w-64">
-              <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
+              <MagnifyingGlassIcon size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
               <Input
                 aria-label="Search notes and projects this month"
                 placeholder="Search notes"
@@ -535,7 +545,15 @@ export function HistoryPage() {
                 <span className="text-xs text-muted" aria-live="polite">
                   {matchCount} {matchCount === 1 ? 'session' : 'sessions'}
                 </span>
-                <Button size="sm" variant="ghost" icon={<X size={12} />} onClick={() => (setQuery(''), setProjectFilter(null))}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<XIcon size={12} />}
+                  onClick={() => {
+                    setQuery('')
+                    setProjectFilter(null)
+                  }}
+                >
                   Clear
                 </Button>
               </>
@@ -549,7 +567,7 @@ export function HistoryPage() {
                 <p className="max-w-[46ch] text-xs text-muted">
                   Pick a day in the calendar to mark it as vacation, sick or a holiday, or mark a whole stretch at once.
                 </p>
-                <Button size="sm" className="mt-1" icon={<CalendarPlus size={13} />} onClick={() => setTimeOff(true)}>
+                <Button size="sm" className="mt-1" icon={<CalendarPlusIcon size={13} />} onClick={() => setTimeOff(true)}>
                   Add time off…
                 </Button>
               </div>
@@ -674,7 +692,10 @@ function MonthGrid({
                       type="button"
                       data-date={date}
                       tabIndex={date === tabDay ? 0 : -1}
-                      onClick={() => (setFocusDay(date), onSelect(date))}
+                      onClick={() => {
+                        setFocusDay(date)
+                        onSelect(date)
+                      }}
                       onKeyDown={(e) => onKey(e, date)}
                       aria-label={`${fmtDay(date)}${future ? (ov ? `, planned: ${KIND_LABEL[ov.kind]}` : ', ahead') : d ? `, ${formatDuration(d.workedMin)} worked, ${formatDelta(d.deltaMin)}` : ''}`}
                       title={

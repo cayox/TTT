@@ -16,6 +16,7 @@ function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string
     running = false
   })
   const w = createWifiWatcher({
+    // eslint-disable-next-line @typescript-eslint/require-await -- the watcher's getNetwork is async by contract; the fake needs no await
     getNetwork: async () => ({ ssid, routerId: router }),
     getSettings: () => ({ workSsids: ['Office'], networkRouters: opts.routers ?? {}, graceMinutes: grace, autoTrack: true }),
     now: () => t,
@@ -211,6 +212,7 @@ describe('wifi watcher', () => {
   it('does not start when autoTrack off', async () => {
     const onStart = vi.fn()
     const w = createWifiWatcher({
+      // eslint-disable-next-line @typescript-eslint/require-await -- the watcher's getNetwork is async by contract; the fake needs no await
       getNetwork: async () => ({ ssid: 'Office', routerId: null }),
       getSettings: () => ({ workSsids: ['Office'], networkRouters: {}, graceMinutes: 1, autoTrack: false }),
       now: () => 0,
@@ -237,6 +239,7 @@ describe('wifi watcher across restarts', () => {
   const H = 3600000
   function make(o: { hold?: number | null; wifiSession?: boolean; alive?: number | null; autoTrack?: boolean; ssids?: string[] } = {}) {
     const state = { t: 10 * H, ssid: 'Office' as string | null, running: !!o.wifiSession, hold: o.hold ?? null }
+    // eslint-disable-next-line @typescript-eslint/require-await -- the watcher's getNetwork is async by contract; the fake needs no await
     const getNetwork = vi.fn(async () => ({ ssid: state.ssid, routerId: null }))
     const onStart = vi.fn(() => void (state.running = true))
     const onStop = vi.fn(() => void (state.running = false))
@@ -360,6 +363,7 @@ describe('work places', () => {
     let fix: { lat: number; lon: number; accuracy: number } | null = null
     let ssid: string | null = null
     let running = false
+    // eslint-disable-next-line @typescript-eslint/require-await -- the watcher's getLocation is async by contract; the fake needs no await
     const getLocation = vi.fn(async () => fix)
     const onStart = vi.fn(() => {
       running = true
@@ -368,6 +372,7 @@ describe('work places', () => {
       running = false
     })
     const w = createWifiWatcher({
+      // eslint-disable-next-line @typescript-eslint/require-await -- the watcher's getNetwork is async by contract; the fake needs no await
       getNetwork: async () => ({ ssid, routerId: null }),
       getLocation,
       getSettings: () => ({ workSsids: ['HQ'], networkRouters: {}, workPlaces: [office], graceMinutes: 5, autoTrack: true }),

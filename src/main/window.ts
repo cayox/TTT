@@ -46,8 +46,12 @@ export function createMainWindow(o: MainWindowOpts) {
     // asking) answers the same way, so no permission reads as granted that a request would refuse.
     const deniedChecks = new Set<string>()
     session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
+      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty URL (a blank page) must fall back to the origin too
       const ok = ALLOWED_PERMISSIONS.includes(permission) && isAppUrl(wc?.getURL() || requestingOrigin, o.devUrl)
-      if (!ok && !deniedChecks.has(permission)) (deniedChecks.add(permission), console.warn(`[window] denied permission check ${permission}`))
+      if (!ok && !deniedChecks.has(permission)) {
+        deniedChecks.add(permission)
+        console.warn(`[window] denied permission check ${permission}`)
+      }
       return ok
     })
   }
@@ -78,7 +82,10 @@ export function createMainWindow(o: MainWindowOpts) {
     painted = false
     const wc = w.webContents
     w.on('close', (e) => {
-      if (!o.quitting()) (e.preventDefault(), w.hide())
+      if (!o.quitting()) {
+        e.preventDefault()
+        w.hide()
+      }
     })
     w.on('closed', () => {
       if (win === w) win = null
@@ -132,7 +139,7 @@ export function createMainWindow(o: MainWindowOpts) {
         `Tracking goes on in the menu bar. Choose Open TTT there to try again.${log ? `\n\nThe log is at ${log}` : ''}`
       )
     })
-    w.on('unresponsive', async () => {
+    const onUnresponsive = async (): Promise<void> => {
       if (askingUnresponsive || w.isDestroyed()) return
       askingUnresponsive = true
       console.warn('[renderer] window unresponsive')
@@ -154,7 +161,8 @@ export function createMainWindow(o: MainWindowOpts) {
       } finally {
         askingUnresponsive = false
       }
-    })
+    }
+    w.on('unresponsive', () => void onUnresponsive())
     w.on('responsive', () => console.info('[renderer] window responsive again'))
 
     if (o.devUrl) void w.loadURL(o.devUrl)

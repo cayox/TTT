@@ -49,7 +49,7 @@ export function useSettingsData(onLoad?: (s: Settings) => void) {
         setState({ status: 'ready', settings, schedule })
         loaded.current?.(settings)
       },
-      (e) => live && setState({ status: 'error', message: errorText(e) })
+      (e: unknown) => live && setState({ status: 'error', message: errorText(e) })
     )
     return () => {
       live = false
@@ -101,7 +101,7 @@ export function useSettingsData(onLoad?: (s: Settings) => void) {
             savedSchedule.current = next
             flash()
           },
-          (e) => {
+          (e: unknown) => {
             // Back to what is saved, unless the bars have moved on since.
             const saved = savedSchedule.current
             if (saved) setState((s) => (s.status === 'ready' && s.schedule === next ? { ...s, schedule: saved } : s))

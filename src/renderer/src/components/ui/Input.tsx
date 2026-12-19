@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { Minus, Plus } from '@phosphor-icons/react'
+import { MinusIcon, PlusIcon } from '@phosphor-icons/react'
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 import { cx } from './cx'
 import { minuteOptions } from '../../../../shared/slots'
@@ -96,7 +96,7 @@ export function NumberField({ label, ariaLabel, value, onChange, min = 0, max = 
         )}
       >
         <button type="button" aria-label="Decrease" onClick={() => set(value - step)} className={btn}>
-          <Minus size={12} />
+          <MinusIcon size={12} />
         </button>
         <input
           id={id}
@@ -108,14 +108,20 @@ export function NumberField({ label, ariaLabel, value, onChange, min = 0, max = 
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
             if (e.key === 'Escape') setDraft(showNumber(value, precision))
-            if (e.key === 'ArrowUp') (e.preventDefault(), set(value + step))
-            if (e.key === 'ArrowDown') (e.preventDefault(), set(value - step))
+            if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              set(value + step)
+            }
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              set(value - step)
+            }
           }}
           className="tnum min-w-0 w-14 flex-1 bg-transparent text-center text-[13px] outline-none"
         />
         {suffix && <span className="pr-1 text-xs text-faint">{suffix}</span>}
         <button type="button" aria-label="Increase" onClick={() => set(value + step)} className={btn}>
-          <Plus size={12} />
+          <PlusIcon size={12} />
         </button>
       </div>
     </div>
@@ -247,7 +253,7 @@ export function DurationField({ value, onChange, label, ariaLabel, step = 15, ma
       )}
       <div className="no-drag flex h-7 w-[7.5rem] items-center overflow-hidden rounded-md border border-line-strong bg-raised-solid focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25">
         <button type="button" tabIndex={-1} aria-label="Decrease" onClick={() => onChange(clamp(base - step))} className={btn}>
-          <Minus size={11} />
+          <MinusIcon size={11} />
         </button>
         <input
           id={id}
@@ -258,14 +264,20 @@ export function DurationField({ value, onChange, label, ariaLabel, step = 15, ma
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
-            if (e.key === 'ArrowUp') (e.preventDefault(), onChange(clamp(base + step)))
-            if (e.key === 'ArrowDown') (e.preventDefault(), onChange(clamp(base - step)))
+            if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              onChange(clamp(base + step))
+            }
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              onChange(clamp(base - step))
+            }
           }}
           placeholder={value === null ? '–:––' : undefined}
           className={cx('tnum min-w-0 flex-1 bg-transparent text-center text-[13px] outline-none placeholder:text-faint', value === 0 && 'text-faint')}
         />
         <button type="button" tabIndex={-1} aria-label="Increase" onClick={() => onChange(clamp(base + step))} className={btn}>
-          <Plus size={11} />
+          <PlusIcon size={11} />
         </button>
       </div>
     </div>

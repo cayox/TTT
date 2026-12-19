@@ -22,17 +22,20 @@ export function planProjects(drafts: DraftProject[], projects: Project[]): Proje
     if (!name) return
     if (d.id === undefined) return void steps.push({ kind: 'add', index, name, color: d.color })
     const cur = projects.find((p) => p.id === d.id)
-    if (!cur || cur.name !== name || cur.color !== d.color) steps.push({ kind: 'update', index, id: d.id, name, color: d.color })
+    if (cur?.name !== name || cur.color !== d.color) steps.push({ kind: 'update', index, id: d.id, name, color: d.color })
   })
   return steps
 }
 
 /** The named drafts after saving, trimmed; `created` maps a draft's index to the id it was given. */
 export function savedDrafts(drafts: DraftProject[], created: Record<number, number>): DraftProject[] {
-  return drafts
-    .map((d, i) => (created[i] !== undefined ? { ...d, id: created[i] } : d))
-    .filter((d) => d.name.trim())
-    .map((d) => ({ ...d, name: d.name.trim() }))
+  return (
+    drafts
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- created is a Record: a draft that was not saved has no id, so the lookup is undefined at runtime
+      .map((d, i) => (created[i] !== undefined ? { ...d, id: created[i] } : d))
+      .filter((d) => d.name.trim())
+      .map((d) => ({ ...d, name: d.name.trim() }))
+  )
 }
 
 /** The saved projects' monthly hours set from `month` on; earlier changes in their history stay as they are. */

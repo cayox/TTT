@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ Menu: {}, Tray: class {} }))
+vi.mock('electron', () => ({ Menu: {}, Tray: vi.fn() }))
 vi.mock('./icon', () => ({ trayIcon: () => null }))
 const { fmtHM, nextTickIn, trayMenu } = await import('./index')
 

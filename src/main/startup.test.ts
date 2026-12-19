@@ -11,16 +11,14 @@ function deps(over: Partial<Parameters<typeof guardStartup>[1]> = {}) {
 describe('startup guard', () => {
   it('does nothing when startup succeeds', async () => {
     const d = deps()
-    await guardStartup(async () => undefined, d)
+    await guardStartup(async () => Promise.resolve(undefined), d)
     expect(d.shown).not.toHaveBeenCalled()
     expect(d.exit).not.toHaveBeenCalled()
   })
   it('logs, explains with the log and data paths, and exits', async () => {
     const d = deps()
     const err = new Error('The database was made by a newer TTT')
-    await guardStartup(async () => {
-      throw err
-    }, d)
+    await guardStartup(async () => Promise.reject(err), d)
     expect(d.log).toHaveBeenCalledWith(err)
     const [title, body] = d.shown.mock.calls[0]
     expect(title).toBe('TTT could not start')
@@ -36,9 +34,9 @@ describe('startup guard', () => {
       },
       paths: () => ({ log: null, data: '/data' })
     })
-    await guardStartup(async () => {
-      throw 'plain string'
-    }, d)
+    // A non-Error rejection on purpose: the guard must still show it.
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the test needs a plain string rejection
+    await guardStartup(async () => Promise.reject('plain string'), d)
     expect(d.shown.mock.calls[0][1]).toMatch(/plain string[\s\S]*could not be written/)
     expect(d.exit).toHaveBeenCalledWith(1)
   })
@@ -48,11 +46,7 @@ describe('startup guard', () => {
         throw new Error('no display')
       }
     })
-    await expect(
-      guardStartup(async () => {
-        throw new Error('x')
-      }, d)
-    ).rejects.toThrow('no display')
+    await expect(guardStartup(async () => Promise.reject(new Error('x')), d)).rejects.toThrow('no display')
     expect(d.exit).toHaveBeenCalledWith(1)
   })
   it('keeps the message short', () => {

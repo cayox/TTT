@@ -1,13 +1,13 @@
 import { Component, Fragment } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
-import { WarningCircle } from '@phosphor-icons/react'
+import { WarningCircleIcon } from '@phosphor-icons/react'
 import { Button } from './ui'
 
 /** Full-height notice with the reason and one way out; for a failed first load or a crashed page. */
 export function ErrorScreen({ title, message, action, onAction }: { title: string; message: string; action: string; onAction: () => void }) {
   return (
     <div role="alert" className="mx-auto flex max-w-lg flex-col items-center gap-3 px-8 py-20 text-center">
-      <WarningCircle size={28} className="text-under" aria-hidden />
+      <WarningCircleIcon size={28} className="text-under" aria-hidden />
       <h1 className="font-display text-[22px] font-semibold tracking-tight">{title}</h1>
       <p className="max-h-40 max-w-full select-text overflow-auto whitespace-pre-wrap break-words text-[13px] text-muted">{message}</p>
       <Button variant="primary" onClick={onAction} className="mt-2">
@@ -29,6 +29,7 @@ export class PageBoundary extends Component<{ children: ReactNode }, { error: Er
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
+    // eslint-disable-next-line no-console -- deliberate: the only record of a render error React would otherwise swallow
     console.error(error, info.componentStack)
   }
 

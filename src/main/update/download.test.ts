@@ -16,9 +16,15 @@ const SHA = createHash('sha256').update(BODY).digest('hex')
 /** Each path is one way a server can behave. */
 const routes: Record<string, (res: ServerResponse) => void> = {
   '/ok': (res) => res.end(BODY),
-  '/missing': (res) => ((res.statusCode = 404), res.end()),
+  '/missing': (res) => {
+    res.statusCode = 404
+    res.end()
+  },
   // Sends half, then nothing more while keeping the connection open.
-  '/stall': (res) => (res.writeHead(200, { 'content-length': String(BODY.length) }), res.write(BODY.subarray(0, BODY.length / 2))),
+  '/stall': (res) => {
+    res.writeHead(200, { 'content-length': String(BODY.length) })
+    res.write(BODY.subarray(0, BODY.length / 2))
+  },
   '/short': (res) => res.end(BODY.subarray(0, 1000))
 }
 let server: Server
@@ -27,7 +33,9 @@ let dir: string
 
 beforeAll(async () => {
   server = createServer((req, res) => (routes[req.url ?? ''] ?? routes['/missing'])(res))
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  await new Promise<void>((r) => {
+    server.listen(0, '127.0.0.1', r)
+  })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
 afterAll(() => {

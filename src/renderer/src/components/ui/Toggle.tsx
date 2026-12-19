@@ -11,6 +11,7 @@ export interface ToggleProps {
 export function Toggle({ checked, onChange, label, description, disabled }: ToggleProps) {
   return (
     <div className="flex items-center justify-between gap-6">
+      {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty string must fall back too */}
       {(label || description) && (
         <div className="min-w-0">
           {label && <div className="text-[13px] font-medium">{label}</div>}

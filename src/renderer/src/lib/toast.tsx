@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { CheckCircle, Info, WarningCircle, X, XCircle } from '@phosphor-icons/react'
+import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XIcon, XCircleIcon } from '@phosphor-icons/react'
 import { cx } from '../components/ui/cx'
 import { isTyping, modalOpen } from './keys'
 
@@ -55,7 +55,7 @@ export function newestUndo<T extends { leaving: boolean; actions: ToastAction[] 
   return null
 }
 
-const ICON = { success: CheckCircle, error: XCircle, warning: WarningCircle, info: Info }
+const ICON = { success: CheckCircleIcon, error: XCircleIcon, warning: WarningCircleIcon, info: InfoIcon }
 const TONE = { success: 'text-over', error: 'text-danger', warning: 'text-accent', info: 'text-muted' }
 const BAR = { success: 'bg-over', error: 'bg-danger', warning: 'bg-accent', info: 'bg-line-strong' }
 
@@ -180,7 +180,7 @@ function ToastCard({ t, onDismiss }: { t: ToastItem; onDismiss: () => void }) {
           onClick={onDismiss}
           className="no-drag grid size-6 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-sunken hover:text-fg"
         >
-          <X size={12} />
+          <XIcon size={12} />
         </button>
       </div>
       {t.duration !== null && (
@@ -208,5 +208,6 @@ export function useToast(): ToastApi {
 
 /** "Error invoking remote method 'x': Error: msg" -> "msg" */
 export function errorText(e: unknown): string {
-  return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  const message = (e as { message?: unknown } | null | undefined)?.message
+  return String(message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }

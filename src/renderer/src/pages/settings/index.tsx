@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock, Database, FolderSimple, SlidersHorizontal, WifiHigh } from '@phosphor-icons/react'
+import { ClockIcon, DatabaseIcon, FolderSimpleIcon, SlidersHorizontalIcon, WifiHighIcon } from '@phosphor-icons/react'
 import type { Icon } from '@phosphor-icons/react'
 import { Page, cx } from '../../components/ui'
 import { ErrorScreen } from '../../components/ErrorBoundary'
@@ -14,11 +14,11 @@ import { useSettingsData } from './useSettingsData'
 
 type PaneId = 'work' | 'projects' | 'auto' | 'general' | 'data'
 const PANES: { id: PaneId; label: string; icon: Icon }[] = [
-  { id: 'work', label: 'Work time', icon: Clock },
-  { id: 'projects', label: 'Projects', icon: FolderSimple },
-  { id: 'auto', label: 'Tracking', icon: WifiHigh },
-  { id: 'general', label: 'General', icon: SlidersHorizontal },
-  { id: 'data', label: 'Data & export', icon: Database }
+  { id: 'work', label: 'Work time', icon: ClockIcon },
+  { id: 'projects', label: 'Projects', icon: FolderSimpleIcon },
+  { id: 'auto', label: 'Tracking', icon: WifiHighIcon },
+  { id: 'general', label: 'General', icon: SlidersHorizontalIcon },
+  { id: 'data', label: 'Data & export', icon: DatabaseIcon }
 ]
 
 function storedPane(): PaneId {

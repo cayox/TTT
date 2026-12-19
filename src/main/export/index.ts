@@ -119,7 +119,7 @@ export function createExporter(
     saveText,
     copyText(year: number, month: number): string {
       const text = whatsappText(report(year, month))
-      clipboard.writeText(text)
+      void clipboard.writeText(text)
       return text
     },
     async openWhatsapp(year: number, month: number): Promise<boolean> {
@@ -132,7 +132,9 @@ export function createExporter(
       }
     },
     openLast: (): void => void (lastSaved && shell.openPath(lastSaved)),
-    revealLast: (): void => void (lastSaved && shell.showItemInFolder(lastSaved)),
+    revealLast: (): void => {
+      if (lastSaved) shell.showItemInFolder(lastSaved)
+    },
     /** macOS share sheet with the last saved file (usually the timesheet PDF), e.g. to send it through WhatsApp, Mail or AirDrop. */
     shareLast(win: BrowserWindow | null): void {
       if (!lastSaved || !win) return

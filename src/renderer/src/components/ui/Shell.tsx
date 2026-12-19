@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { CalendarBlank, ChartBar, ClockCountdown, GearSix, Pause, Play, WifiHigh, WifiSlash } from '@phosphor-icons/react'
+import { CalendarBlankIcon, ChartBarIcon, ClockCountdownIcon, GearSixIcon, PauseIcon, PlayIcon, WifiHighIcon, WifiSlashIcon } from '@phosphor-icons/react'
 import type { Icon } from '@phosphor-icons/react'
 import { cx } from './cx'
 import { ProjectSelect } from './Project'
@@ -12,10 +12,10 @@ import { autoTrackStatus } from '../../lib/autoTrack'
 export type NavId = 'today' | 'history' | 'stats' | 'settings'
 
 export const NAV_ITEMS: { id: NavId; label: string; icon: Icon }[] = [
-  { id: 'today', label: 'Today', icon: ClockCountdown },
-  { id: 'history', label: 'History', icon: CalendarBlank },
-  { id: 'stats', label: 'Stats', icon: ChartBar },
-  { id: 'settings', label: 'Settings', icon: GearSix }
+  { id: 'today', label: 'Today', icon: ClockCountdownIcon },
+  { id: 'history', label: 'History', icon: CalendarBlankIcon },
+  { id: 'stats', label: 'Stats', icon: ChartBarIcon },
+  { id: 'settings', label: 'Settings', icon: GearSixIcon }
 ]
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -79,7 +79,7 @@ function Elapsed({ startTs }: { startTs: number }) {
 function StatusPill() {
   const { current, settings, projects, nextProjectId, chooseProject, busy, toggle } = useTracker()
   const { on: auto, title: autoTitle } = autoTrackStatus(settings)
-  const WifiIcon = auto ? WifiHigh : WifiSlash
+  const WifiIcon = auto ? WifiHighIcon : WifiSlashIcon
   const project = (
     <ProjectSelect
       variant="inline"
@@ -120,7 +120,7 @@ function StatusPill() {
             current ? 'text-muted hover:bg-sunken hover:text-fg' : 'bg-accent text-accent-fg hover:bg-accent-hover'
           )}
         >
-          {current ? <Pause size={12} weight="fill" /> : <Play size={11} weight="fill" className="translate-x-px" />}
+          {current ? <PauseIcon size={12} weight="fill" /> : <PlayIcon size={11} weight="fill" className="translate-x-px" />}
         </button>
       </div>
     </div>

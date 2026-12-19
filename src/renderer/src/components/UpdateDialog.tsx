@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowClockwise, ArrowSquareOut, DownloadSimple } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, DownloadSimpleIcon } from '@phosphor-icons/react'
 import { Button, Modal, ProgressBar } from './ui'
 import { ChangelogEntryView } from './Changelog'
 import { useUpdates } from '../lib/updates'
@@ -34,7 +34,7 @@ export function UpdateDialog() {
   // the next check, and a skipped version waits in Settings instead.
   const announced = useRef('')
   useEffect(() => {
-    if (!offered || !version || version === state?.skipped || announced.current === version) return
+    if (!offered || !version || version === state.skipped || announced.current === version) return
     announced.current = version
     setOpen(true)
   }, [offered, version, state?.skipped])
@@ -62,7 +62,7 @@ export function UpdateDialog() {
           <Button
             variant="ghost"
             size="sm"
-            icon={<ArrowSquareOut size={13} />}
+            icon={<ArrowSquareOutIcon size={13} />}
             onClick={() => void window.api['update:openRelease'](release.version).catch(() => undefined)}
           >
             On GitHub
@@ -89,7 +89,7 @@ export function UpdateDialog() {
             <Button
               variant="primary"
               size="sm"
-              icon={<ArrowClockwise size={13} />}
+              icon={<ArrowClockwiseIcon size={13} />}
               disabled={installing}
               onClick={() => {
                 setInstalling(true)
@@ -102,7 +102,7 @@ export function UpdateDialog() {
             <Button
               variant="primary"
               size="sm"
-              icon={<DownloadSimple size={13} />}
+              icon={<DownloadSimpleIcon size={13} />}
               disabled={busy || !release.asset || !canInstall}
               onClick={() => void download()}
             >

@@ -17,7 +17,7 @@ export interface IpcOptions {
 export function registerIpc(handlers: Handlers, opts: IpcOptions): void {
   for (const ch of Object.keys(handlers) as Channel[]) {
     const handler = handlers[ch] as (...a: unknown[]) => unknown
-    ipcMain.handle(ch, async (e, ...args) => {
+    ipcMain.handle(ch, async (e, ...args: unknown[]) => {
       if (!opts.trusted(e)) {
         console.warn(`[ipc] ${ch}: refused a call from ${e.senderFrame?.url ?? 'an unknown frame'}`)
         throw new Error('Not allowed')

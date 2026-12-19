@@ -139,6 +139,10 @@ export function integrity(db: DB): { ok: boolean; detail: string; damaged: boole
     const detail = rows.map((r) => r.quick_check).join('; ')
     return { ok: detail === 'ok', detail, damaged: detail !== 'ok' }
   } catch (e) {
-    return { ok: false, detail: String((e as Error).message ?? e), damaged: isCorruption(e) }
+    return {
+      ok: false,
+      detail: String((e as { message?: unknown }).message ?? e),
+      damaged: isCorruption(e)
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { CaretUpDown } from '@phosphor-icons/react'
+import { CaretUpDownIcon } from '@phosphor-icons/react'
 import type { Project, ProjectColor } from '../../../../shared/types'
 import { cx } from './cx'
 import { radioKeyDown } from './Segmented'
@@ -60,7 +60,7 @@ export function ProjectSelect({ projects, value, onChange, label, ariaLabel, non
         <span className={cx('min-w-0 flex-1 truncate text-[13px]', !selected && 'text-faint', variant === 'inline' && 'text-[12.5px] font-medium')}>
           {selected ? selected.name : (noneLabel ?? 'No project')}
         </span>
-        <CaretUpDown size={12} className="shrink-0 text-faint" />
+        <CaretUpDownIcon size={12} className="shrink-0 text-faint" />
         <select
           id={id}
           aria-label={ariaLabel}

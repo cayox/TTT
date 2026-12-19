@@ -130,6 +130,7 @@ export function shifts(spans: { startTs: number; endTs: number | null }[], now: 
   const out: Shift[] = []
   for (const x of u) {
     const cur = out[out.length - 1]
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- out is empty on the first pass, so cur is undefined
     if (cur) {
       const end = cur.work[cur.work.length - 1].b
       const gap = (x.a - end) / 60000
@@ -162,6 +163,7 @@ export function deductionsByDay(spans: { startTs: number; endTs: number | null }
   for (const sh of shifts(spans, now)) {
     const c = checkBreaks(sh.work)
     let left = breakDeduction(c.workedMin, c.breakMin)
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Record lookup: a day missing from perDay is undefined at runtime
     for (let d = sh.date; left > 0 && perDay[d] !== undefined; d = addDays(d, 1)) {
       const take = Math.min(left, perDay[d] - (out[d] ?? 0))
       if (take > 0) ((out[d] = (out[d] ?? 0) + take), (left -= take))
@@ -265,7 +267,8 @@ export function makeTargets(o: {
   /** Each day's share of the month, from the plain schedule (days off do not move hours around). */
   const shares = (date: string): number[] | null => {
     const key = date.slice(0, 7)
-    if (months.has(key)) return months.get(key)!
+    const cached = months.get(key)
+    if (cached !== undefined) return cached
     const total = monthly === 0 ? null : forMonth(key)
     const n = daysInMonth(date)
     const weights = Array.from({ length: n }, (_, i) => (plainWeek > 0 ? (o.schedule[weekdayIndex(`${key}-${pad(i + 1)}`)] ?? 0) : 1))

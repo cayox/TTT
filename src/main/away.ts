@@ -58,7 +58,7 @@ export function createAwayWatcher(d: AwayDeps) {
       const choice = await d.ask({ session: cur, from, to })
       // The session may have been stopped or replaced while the question was open.
       const still = d.current()
-      if (!still || still.id !== cur.id) return
+      if (still?.id !== cur.id) return
       if (choice === 'dropPause') d.stopAt(from)
       else if (choice === 'dropContinue') {
         d.stopAt(from, true)

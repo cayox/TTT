@@ -18,14 +18,20 @@ function DayBar({ index, value, onChange, height }: { index: number; value: numb
   const ref = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
   const fromY = (y: number): number => {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the ref is attached while the editor is mounted, and this runs only from its pointer handlers
     const r = ref.current!.getBoundingClientRect()
     const f = Math.max(0, Math.min(1, (r.bottom - y) / r.height))
     return Math.round((f * MAX_DAY) / 15) * 15
   }
   const onKey = (e: ReactKeyboardEvent): void => {
     const d = { ArrowUp: 15, ArrowRight: 15, ArrowDown: -15, ArrowLeft: -15, PageUp: 60, PageDown: -60 }[e.key]
-    if (d !== undefined) (e.preventDefault(), onChange(Math.max(0, Math.min(MAX_DAY, value + d))))
-    else if (e.key === 'Home') (e.preventDefault(), onChange(0))
+    if (d !== undefined) {
+      e.preventDefault()
+      onChange(Math.max(0, Math.min(MAX_DAY, value + d)))
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      onChange(0)
+    }
   }
   return (
     <div className="flex flex-col items-center gap-2">

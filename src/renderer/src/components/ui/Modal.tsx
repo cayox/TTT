@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
-import { X } from '@phosphor-icons/react'
+import { XIcon } from '@phosphor-icons/react'
 import { IconButton } from './Button'
 import { cx } from './cx'
 
@@ -30,14 +30,17 @@ export function Modal({ open, title, description, onClose, footer, className, ch
     if (!open) return
     const opener = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') (e.stopPropagation(), close.current())
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        close.current()
+      }
     }
     window.addEventListener('keydown', onKey)
     // Focus moves into the dialog so Escape and Tab land here and not on the page behind it.
     panel.current?.focus()
     return () => {
       window.removeEventListener('keydown', onKey)
-      if (opener && opener.isConnected) opener.focus()
+      if (opener?.isConnected) opener.focus()
     }
   }, [open])
   // Tab and Shift-Tab cycle through the dialog's controls instead of leaving it.
@@ -51,8 +54,13 @@ export function Modal({ open, title, description, onClose, footer, className, ch
     const first = items[0]
     const last = items[items.length - 1]
     const at = document.activeElement
-    if (e.shiftKey && (at === first || at === panel.current)) (e.preventDefault(), last.focus())
-    else if (!e.shiftKey && at === last) (e.preventDefault(), first.focus())
+    if (e.shiftKey && (at === first || at === panel.current)) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault()
+      first.focus()
+    }
   }
   if (!open) return null
   return (
@@ -80,7 +88,7 @@ export function Modal({ open, title, description, onClose, footer, className, ch
             {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
           </div>
           <IconButton size="sm" label="Close" onClick={onClose}>
-            <X size={14} />
+            <XIcon size={14} />
           </IconButton>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-1">{children}</div>

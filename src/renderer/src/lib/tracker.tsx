@@ -38,6 +38,7 @@ const NowCtx = createContext<number | null>(null)
 /** Configured default if active, else the first active project (mirrors the main process). */
 export function resolveDefault(projects: Project[], settings: Settings | null): number | null {
   const active = projects.filter((p) => !p.archived)
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- active[0] is undefined when no project is active
   return active.find((p) => p.id === settings?.defaultProjectId)?.id ?? active[0]?.id ?? null
 }
 

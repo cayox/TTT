@@ -37,6 +37,7 @@ export function sessionProblem(s: { startTs: number; endTs: number | null }, oth
   } else if (others.some((o) => o.endTs === null)) return 'Another session is already running'
   const end = s.endTs ?? now
   const clash = others.filter((o) => intersects(s.startTs, end, o.startTs, o.endTs ?? Math.max(now, o.startTs + 1))).sort((x, y) => x.startTs - y.startTs)[0]
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- [0] is undefined when nothing clashes
   if (clash) return `It overlaps the session ${when(clash.startTs, now)}–${clash.endTs ? formatClock(clash.endTs) : 'now'}`
   return null
 }

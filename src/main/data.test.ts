@@ -45,7 +45,10 @@ function setup(name: string) {
     repos: r,
     dbFile,
     backupDir,
-    saveText: async (_p, _t, _n, _e, text) => ((saved = text), 'saved'),
+    saveText: async (_p, _t, _n, _e, text) => {
+      saved = text
+      return Promise.resolve('saved')
+    },
     onReplaced: vi.fn()
   })
   return { db, r, dbFile, backupDir, tools, exported: () => saved }
@@ -169,7 +172,7 @@ describe('export and import', () => {
     const a = setup('a')
     fill(a.r)
     await a.tools.exportJson(null)
-    const dump = JSON.parse(a.exported())
+    const dump = JSON.parse(a.exported()) as { settings: Record<string, unknown> & { projectHours: Record<string, unknown> } }
     dump.settings.theme = 'purple'
     dump.settings.timeStep = 7
     dump.settings.projectHours['9'] = [{ from: '2026-13', min: 60 }]
@@ -233,7 +236,7 @@ describe('export and import', () => {
       const b = setup('b')
       const d = base()
       for (let i = 0; i < 5; i++) d.overrides.push({ date: `2026-02-3${i}`, kind: 'sick', expectedMinutes: null })
-      const err = await importText(b.tools, JSON.stringify(d)).catch((e: Error) => e)
+      const err = await importText(b.tools, JSON.stringify(d)).catch((e: unknown) => e)
       expect((err as Error).message).toMatch(
         /^This export cannot be imported: day 2026-02-30: .*; day 2026-02-31: .*; day 2026-02-32: .*, and 2 more\. Nothing was changed\.$/
       )

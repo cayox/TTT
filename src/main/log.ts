@@ -44,7 +44,10 @@ export function createRepeatFilter(windowMs = REPEAT_WINDOW_MS, maxKeys = 50) {
     seen.delete(key)
     seen.set(key, { at: now, dropped: 0 })
     // Oldest first: a Map keeps insertion order.
-    if (seen.size > maxKeys) seen.delete(seen.keys().next().value!)
+    if (seen.size > maxKeys) {
+      const oldest = seen.keys().next().value
+      if (oldest !== undefined) seen.delete(oldest)
+    }
     return prev?.dropped ?? 0
   }
 }

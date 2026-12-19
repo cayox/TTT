@@ -4,8 +4,8 @@ import { deflateSync } from 'node:zlib'
 function crc32(buf: Buffer): number {
   let c,
     crc = 0xffffffff
-  for (let i = 0; i < buf.length; i++) {
-    c = (crc ^ buf[i]) & 0xff
+  for (const byte of buf) {
+    c = (crc ^ byte) & 0xff
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
     crc = (crc >>> 8) ^ c
   }

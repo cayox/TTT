@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
-import { CalendarPlus, CaretDown, Copy, Export, FileCsv, FilePdf, WhatsappLogo } from '@phosphor-icons/react'
+import { CalendarPlusIcon, CaretDownIcon, CopyIcon, ExportIcon, FileCsvIcon, FilePdfIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { Button } from './ui'
 import { errorText, useToast } from '../lib/toast'
 import { nextIndex } from '../lib/keys'
@@ -52,7 +52,12 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
     if (refocus) trigger.current?.focus()
   }
   const onMenuKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (e.key === 'Escape') return (e.preventDefault(), e.stopPropagation(), close(true))
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      close(true)
+      return
+    }
     // Tab closes the menu; focus then moves on from the button as if the menu had not been there.
     if (e.key === 'Tab') {
       close(true)
@@ -72,6 +77,7 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
     try {
       await fn()
     } catch (e) {
+      // eslint-disable-next-line no-console -- deliberate: keeps the full error for the log; the toast shows the short text
       console.error('Export failed', e)
       const msg = errorText(e)
       toast.error('Export failed', {
@@ -132,17 +138,20 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
     <div ref={ref} className="relative">
       <Button
         ref={trigger}
-        icon={<Export size={14} />}
+        icon={<ExportIcon size={14} />}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' && !open) (e.preventDefault(), setOpen(true))
+          if (e.key === 'ArrowDown' && !open) {
+            e.preventDefault()
+            setOpen(true)
+          }
         }}
       >
         {busy ? 'Exporting…' : 'Export'}
-        <CaretDown size={11} className="text-faint" />
+        <CaretDownIcon size={11} className="text-faint" />
       </Button>
 
       {open && (
@@ -155,18 +164,23 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
           style={{ zIndex: 'var(--z-pop)', animation: 'ttt-rise 180ms var(--ease-out-expo) both' }}
         >
           <p className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-faint">{label}</p>
-          <Item icon={<FilePdf size={17} />} title="Timesheet PDF…" hint="A4 with daily times, totals and signature lines" onClick={() => void pdf()} />
-          <Item icon={<FileCsv size={17} />} title="Sessions as CSV…" hint="One row per session, for Excel or Numbers" onClick={() => void csv()} />
+          <Item icon={<FilePdfIcon size={17} />} title="Timesheet PDF…" hint="A4 with daily times, totals and signature lines" onClick={() => void pdf()} />
+          <Item icon={<FileCsvIcon size={17} />} title="Sessions as CSV…" hint="One row per session, for Excel or Numbers" onClick={() => void csv()} />
           <Item
-            icon={<FileCsv size={17} />}
+            icon={<FileCsvIcon size={17} />}
             title="Daily summary as CSV…"
             hint="One row per day: worked, break, target, difference"
             onClick={() => void csvDaily()}
           />
-          <Item icon={<CalendarPlus size={17} />} title="Calendar file…" hint="Sessions as events (.ics) for Calendar or Outlook" onClick={() => void ics()} />
-          <Item icon={<Copy size={17} />} title="Copy for WhatsApp" hint="Formatted summary, ready to paste into a chat" onClick={() => void copy()} />
           <Item
-            icon={<WhatsappLogo size={17} />}
+            icon={<CalendarPlusIcon size={17} />}
+            title="Calendar file…"
+            hint="Sessions as events (.ics) for Calendar or Outlook"
+            onClick={() => void ics()}
+          />
+          <Item icon={<CopyIcon size={17} />} title="Copy for WhatsApp" hint="Formatted summary, ready to paste into a chat" onClick={() => void copy()} />
+          <Item
+            icon={<WhatsappLogoIcon size={17} />}
             title="Open in WhatsApp"
             hint="Starts a message with the summary; you pick the chat"
             onClick={() => void whatsapp()}

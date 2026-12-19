@@ -100,8 +100,9 @@ export function dueReminders(o: {
  */
 export function restReminder(running: WorkSpan, sessions: WorkSpan[], minRestMin = MIN_REST_MIN): Reminder | null {
   let prev: WorkSpan | null = null
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- prev is only ever set to a span whose end time is known
   for (const s of sessions) if (s.endTs !== null && s.endTs <= running.startTs && (!prev || s.endTs > prev.endTs!)) prev = s
-  if (!prev || prev.endTs === null) return null
+  if (prev?.endTs == null) return null
   const startDay = new Date(running.startTs).setHours(0, 0, 0, 0)
   if (prev.startTs >= startDay) return null
   const restMin = (running.startTs - prev.endTs) / 60000

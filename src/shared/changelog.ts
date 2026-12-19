@@ -39,6 +39,7 @@ export function parseSections(body: string): ChangelogGroup[] {
     const bullet = BULLET.exec(line)
     const item = bullet ? bullet[1] : line.trim()
     // A wrapped bullet continues the previous item instead of starting a new one.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- push() sets cur in a closure, which TS narrowing does not see
     const group = cur ?? push('')
     if (!bullet && /^\s{2,}/.test(raw) && group.items.length) group.items[group.items.length - 1] += ` ${item}`
     else group.items.push(item)
@@ -60,7 +61,9 @@ export function parseChangelog(md: string): ChangelogEntry[] {
     const h = HEADING.exec(line)
     if (h) {
       flush()
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- regex group 1 is undefined when group 2 matched
       version = (h[1] ?? h[2]).trim().replace(/^v/, '')
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- regex group 3 is undefined when the heading has no date
       date = h[3] ?? null
       body = []
     } else if (version) body.push(line)

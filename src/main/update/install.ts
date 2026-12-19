@@ -8,9 +8,7 @@ import { updateLogFile, updateResultFile } from './outcome'
 
 async function run(cmd: string, args: string[], timeout = 120000): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout, maxBuffer: 4 << 20 }, (err, stdout, stderr) =>
-      err ? reject(new Error(String(stderr || err.message).trim())) : resolve(String(stdout))
-    )
+    execFile(cmd, args, { timeout, maxBuffer: 4 << 20 }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)))
   })
 }
 

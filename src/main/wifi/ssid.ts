@@ -6,7 +6,7 @@ import type { CurrentNetwork } from '@shared/types'
 
 async function run(cmd: string, args: string[], timeout = 4000): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout }, (err, stdout) => resolve(err ? null : String(stdout)))
+    execFile(cmd, args, { timeout }, (err, stdout) => resolve(err ? null : stdout))
   })
 }
 
@@ -49,6 +49,7 @@ const HELPER_BIN = join(HELPER_APP, 'Contents', 'MacOS', 'ssid-helper')
  * both, so neither the environment nor the working directory can swap in another program.
  */
 export function helperPath(): string | null {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- process.resourcesPath is undefined outside Electron (tests)
   const packaged = join(process.resourcesPath ?? '', HELPER_BIN)
   // `app` is undefined when the tests import this file outside Electron, whatever its type says.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/no-unnecessary-condition
@@ -75,6 +76,7 @@ export function helperBundle(): string | null {
  */
 export async function runHelper(args: string[], timeout?: number): Promise<string | null> {
   const p = helperPath()
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty answer from the helper must become null too
   return p ? ((await run(p, args, timeout))?.trim() ?? null) || null : null
 }
 

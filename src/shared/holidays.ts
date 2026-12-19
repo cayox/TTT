@@ -93,7 +93,9 @@ export function publicHolidays(year: number, region: HolidayRegion): Holiday[] {
   const e = easterSunday(year)
   const by = region === 'BY-AUGSBURG' ? 'BY' : region
   const out: Holiday[] = []
-  const add = (date: string, name: string, when = true): void => void (when && out.push({ date, name }))
+  const add = (date: string, name: string, when = true): void => {
+    if (when) out.push({ date, name })
+  }
 
   add(ymd(year, 1, 1), 'Neujahr')
   add(ymd(year, 1, 6), 'Heilige Drei Könige', has(by, ['BW', 'BY', 'ST']))

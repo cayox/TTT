@@ -13,11 +13,11 @@ const installAndRestart = vi.fn()
 const canInstall = vi.fn(() => true)
 const appBundlePath = vi.fn(() => '/Applications/TTT.app')
 
-vi.mock('./github', () => ({ fetchReleases: (...a: unknown[]) => fetchReleases(...a) }))
-vi.mock('./download', () => ({ downloadAsset: (...a: unknown[]) => downloadAsset(...a) }))
+vi.mock('./github', () => ({ fetchReleases: (...a: unknown[]): unknown => fetchReleases(...a) }))
+vi.mock('./download', () => ({ downloadAsset: (...a: unknown[]): unknown => downloadAsset(...a) }))
 vi.mock('./install', () => ({
-  stageUpdate: (...a: unknown[]) => stageUpdate(...a),
-  installAndRestart: (...a: unknown[]) => installAndRestart(...a),
+  stageUpdate: (...a: unknown[]): unknown => stageUpdate(...a),
+  installAndRestart: (...a: unknown[]): unknown => installAndRestart(...a),
   canInstall: () => canInstall(),
   appBundlePath: () => appBundlePath()
 }))
@@ -63,7 +63,7 @@ beforeEach(() => {
   stageUpdate.mockImplementation(async (_zip: string, dir: string) => {
     const app = join(dir, 'TTT.app')
     mkdirSync(app, { recursive: true })
-    return app
+    return Promise.resolve(app)
   })
 })
 afterEach(() => {
@@ -159,7 +159,9 @@ describe('download', () => {
     fetchReleases.mockResolvedValue([release('v1.1.0')])
     downloadAsset.mockImplementation(
       async (_u: string, _d: string, _s: number, _p: unknown, opts: { signal: AbortSignal }) =>
-        new Promise((_res, rej) => opts.signal.addEventListener('abort', () => rej(new Error('The download was cancelled'))))
+        new Promise((_res, rej) => {
+          opts.signal.addEventListener('abort', () => rej(new Error('The download was cancelled')))
+        })
     )
     const { updater } = setup()
     await updater.check(true)
@@ -205,10 +207,10 @@ describe('install', () => {
     await updater.download()
     await updater.install()
     expect(installAndRestart).toHaveBeenCalledWith({
-      staged: expect.stringContaining('TTT.app'),
+      staged: expect.stringContaining('TTT.app') as string,
       target: '/Applications/TTT.app',
       version: '1.1.0',
-      scriptPath: expect.stringContaining('install.sh'),
+      scriptPath: expect.stringContaining('install.sh') as string,
       logDir: join(temp, 'logs')
     })
     expect(quit).toHaveBeenCalled()
@@ -223,7 +225,9 @@ describe('install', () => {
     const { staged, scriptPath } = installAndRestart.mock.calls[0][0] as { staged: string; scriptPath: string }
     // What before-quit does once install() has called quit.
     updater.stop()
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => {
+      setTimeout(r, 20)
+    })
     expect(existsSync(staged)).toBe(true)
     expect(existsSync(dirname(scriptPath))).toBe(true)
   })
@@ -252,7 +256,12 @@ describe('install', () => {
   it('starts only one install script however often it is asked', async () => {
     fetchReleases.mockResolvedValue([release('v1.1.0')])
     let started: () => void = () => undefined
-    installAndRestart.mockImplementationOnce(async () => new Promise<void>((r) => (started = r)))
+    installAndRestart.mockImplementationOnce(
+      async () =>
+        new Promise<void>((r) => {
+          started = r
+        })
+    )
     const { updater, quit } = setup()
     await updater.check(true)
     await updater.download()

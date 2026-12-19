@@ -114,7 +114,9 @@ export function BarChart({
                 <line
                   x1={x - 3}
                   x2={x + bw + 3}
+                  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- showTarget is true only when d.target is set
                   y1={y(d.target!)}
+                  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- showTarget is true only when d.target is set
                   y2={y(d.target!)}
                   stroke="var(--fg)"
                   strokeOpacity={0.55}

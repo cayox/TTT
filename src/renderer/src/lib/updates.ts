@@ -27,7 +27,7 @@ export function useUpdates(): {
   }, [])
   // Every call returns the new state, so the UI does not have to wait for the pushed event.
   const call = useCallback(
-    async (fn: () => Promise<UpdateState | void>, fail: string) => {
+    async (fn: () => Promise<UpdateState | undefined>, fail: string) => {
       try {
         const s = await fn()
         if (s) setState(s)
@@ -42,7 +42,11 @@ export function useUpdates(): {
       state,
       check: async () => call(async () => window.api['update:check'](), "Couldn't check for updates"),
       download: async () => call(async () => window.api['update:download'](), "Couldn't download the update"),
-      install: async () => call(async () => window.api['update:install'](), "Couldn't install the update"),
+      install: async () =>
+        call(async () => {
+          await window.api['update:install']()
+          return undefined
+        }, "Couldn't install the update"),
       skip: async (version: string) => call(async () => window.api['update:skip'](version), "Couldn't skip this version"),
       dismiss: async () => call(async () => window.api['update:dismiss'](), "Couldn't put the update away")
     }),

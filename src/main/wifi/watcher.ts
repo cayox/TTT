@@ -66,11 +66,14 @@ export function matchWorkNetwork(
   net: { ssid: string | null; routerId: string | null }
 ): string | null {
   if (net.ssid) {
-    const byName = cfg.workSsids.find((w) => norm(w) === norm(net.ssid!))
+    const ssid = norm(net.ssid)
+    const byName = cfg.workSsids.find((w) => norm(w) === ssid)
     if (byName) return byName
   }
   if (net.routerId) {
-    const byRouter = cfg.workSsids.find((w) => cfg.networkRouters[w]?.toLowerCase() === net.routerId!.toLowerCase())
+    const routerId = net.routerId.toLowerCase()
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a router is only known for the names saved so far
+    const byRouter = cfg.workSsids.find((w) => cfg.networkRouters[w]?.toLowerCase() === routerId)
     if (byRouter) return byRouter
   }
   return null
@@ -139,7 +142,7 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
 
       if (netMatch && net.ssid && net.routerId && !cfg.networkRouters[netMatch]) o.learnRouter?.(netMatch, net.routerId)
       if (onWork) offSince = null
-      else if (offSince === null) offSince = t
+      else offSince ??= t
       // Leaving for the grace period ends the hold, so the next arrival starts tracking again.
       if (heldSince !== null && offSince !== null && t - offSince >= grace) {
         log('[auto] left work after clocking out; auto-start is back on')
@@ -182,7 +185,7 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
     start() {
       if (timer) return
       // A failed read or a database error waits for the next poll; logged once a minute at most.
-      const run = (): void => void tick().catch((e) => logRepeated('error', '[auto] tick failed', e))
+      const run = (): void => void tick().catch((e: unknown) => logRepeated('error', '[auto] tick failed', e))
       run()
       timer = setInterval(run, o.pollMs ?? 10000)
     },

@@ -62,7 +62,9 @@ export function TimeOffDialog({
       setBusy(false)
       return
     }
-    await onChanged().catch(() => {})
+    await onChanged().catch(() => {
+      /* ignore: best effort refresh */
+    })
     setBusy(false)
     onClose()
     const kept = before.filter((o) => days.includes(o.date))
@@ -73,7 +75,9 @@ export function TimeOffDialog({
       } catch (e) {
         toast.error("Couldn't undo", { id: 'time-off', description: errorText(e) })
       }
-      await onChanged().catch(() => {})
+      await onChanged().catch(() => {
+        /* ignore: best effort refresh */
+      })
     }
     toast.success(`${days.length} ${days.length === 1 ? 'day' : 'days'} marked as ${KIND_NAMES[kind].toLowerCase()}`, {
       id: 'time-off',

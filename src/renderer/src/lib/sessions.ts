@@ -25,8 +25,10 @@ export function useSessionActions(onChanged: () => Promise<void> | void) {
   )
 
   return useMemo(() => {
-    const label = (s: { startTs: number; endTs: number | null; projectId?: number | null }): string =>
-      `${formatClock(s.startTs)}–${s.endTs ? formatClock(s.endTs) : 'now'}${projectById(s.projectId) ? ` · ${projectById(s.projectId)!.name}` : ''}`
+    const label = (s: { startTs: number; endTs: number | null; projectId?: number | null }): string => {
+      const project = projectById(s.projectId)
+      return `${formatClock(s.startTs)}–${s.endTs ? formatClock(s.endTs) : 'now'}${project ? ` · ${project.name}` : ''}`
+    }
 
     return {
       async add(d: NewSession): Promise<boolean> {
@@ -43,11 +45,10 @@ export function useSessionActions(onChanged: () => Promise<void> | void) {
           ? [
               {
                 label: 'Undo',
-                onClick: async () =>
-                  void (
-                    (await run(async () => window.api['sessions:update'](id, back), "Couldn't undo the change")) &&
+                onClick: async () => {
+                  if (await run(async () => window.api['sessions:update'](id, back), "Couldn't undo the change"))
                     toast.info('Change undone', { id: `session-${id}` })
-                  )
+                }
               }
             ]
           : undefined

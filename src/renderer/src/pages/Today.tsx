@@ -1,6 +1,6 @@
 import { withHolidays } from '../../../shared/holidays'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CalendarX, Hourglass, House, Pause, PencilSimple, Play, Plus, Trash } from '@phosphor-icons/react'
+import { CalendarXIcon, HourglassIcon, HouseIcon, PauseIcon, PencilSimpleIcon, PlayIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { Badge, Button, IconButton, Page, ProgressRing, ProjectDot, ProjectSelect, Stat, TimeField, cx, projectColor } from '../components/ui'
 import { useNow, useTracker } from '../lib/tracker'
 import { isTyping, modalOpen } from '../lib/keys'
@@ -240,6 +240,7 @@ export function TodayPage() {
   const noHours = projectsWithoutHours(
     data.settings.projectHours,
     active.map((p) => p.id)
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- every id comes from active, so find always matches
   ).map((id) => active.find((p) => p.id === id)!)
   const monthName = monthNameOf(now)
 
@@ -260,7 +261,7 @@ export function TodayPage() {
               className="min-w-32"
               disabled={tracker.busy}
               onClick={() => void tracker.toggle()}
-              icon={running ? <Pause weight="fill" size={15} /> : <Play weight="fill" size={15} />}
+              icon={running ? <PauseIcon weight="fill" size={15} /> : <PlayIcon weight="fill" size={15} />}
             >
               {running ? 'Pause' : 'Start'}
             </Button>
@@ -352,7 +353,7 @@ function ClockOut({ startTs }: { startTs: number }) {
     if (plannedStop !== null)
       return (
         <div className="flex items-center gap-2 text-[13px]">
-          <House size={14} className="text-accent" />
+          <HouseIcon size={14} className="text-accent" />
           <span>
             Clocking out at <span className="tnum font-medium">{formatClock(plannedStop)}</span>
           </span>
@@ -365,7 +366,7 @@ function ClockOut({ startTs }: { startTs: number }) {
         </div>
       )
     return (
-      <Button variant="ghost" size="sm" icon={<House size={14} />} onClick={() => setDraft(formatClock(nextSlot(now, step)))}>
+      <Button variant="ghost" size="sm" icon={<HouseIcon size={14} />} onClick={() => setDraft(formatClock(nextSlot(now, step)))}>
         Clock out at…
       </Button>
     )
@@ -404,7 +405,7 @@ function MissingHours({ projects }: { projects: Project[] }) {
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
   return (
     <section role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-sunken/60 px-4 py-3 text-[13px]">
-      <Hourglass size={16} className="shrink-0 text-under" aria-hidden />
+      <HourglassIcon size={16} className="shrink-0 text-under" aria-hidden />
       <span className="font-medium">
         {list} {names.length === 1 ? 'has' : 'have'} no monthly hours
       </span>
@@ -421,7 +422,7 @@ function MissingDays({ dates }: { dates: string[] }) {
   const shown = dates.slice(-6)
   return (
     <section role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-sunken/60 px-4 py-3 text-[13px]">
-      <CalendarX size={16} className="shrink-0 text-under" aria-hidden />
+      <CalendarXIcon size={16} className="shrink-0 text-under" aria-hidden />
       <span className="font-medium">
         {dates.length} {dates.length === 1 ? 'workday has' : 'workdays have'} no entries
       </span>
@@ -670,7 +671,7 @@ function TodaySessions({ list, now, today, onChanged }: { list: Session[]; now: 
       title="Sessions"
       action={
         editing === null && (
-          <Button size="sm" variant="ghost" icon={<Plus size={13} />} onClick={() => setEditing('new')}>
+          <Button size="sm" variant="ghost" icon={<PlusIcon size={13} />} onClick={() => setEditing('new')}>
             Add
           </Button>
         )
@@ -734,10 +735,10 @@ function TodaySessions({ list, now, today, onChanged }: { list: Session[]; now: 
                 <span className="tnum w-12 shrink-0 text-right text-muted">{formatDuration(((s.endTs ?? now) - s.startTs) / 60000)}</span>
                 <span className="flex opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
                   <IconButton size="sm" label="Edit session" onClick={() => setEditing(s.id)}>
-                    <PencilSimple size={14} />
+                    <PencilSimpleIcon size={14} />
                   </IconButton>
                   <IconButton size="sm" label="Delete session" onClick={() => void act.remove(s)}>
-                    <Trash size={14} />
+                    <TrashIcon size={14} />
                   </IconButton>
                 </span>
               </li>

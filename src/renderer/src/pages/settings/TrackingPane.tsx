@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CaretUpDown, MapPin, WifiHigh, X } from '@phosphor-icons/react'
+import { CaretUpDownIcon, MapPinIcon, WifiHighIcon, XIcon } from '@phosphor-icons/react'
 import { Badge, Button, IconButton, Input, NumberField, ProjectSelect, Segmented, Toggle, cx } from '../../components/ui'
 import { useTracker } from '../../lib/tracker'
 import { useToast } from '../../lib/toast'
@@ -44,7 +44,7 @@ function RadiusSelect({ value, onChange, ariaLabel }: { value: number; onChange:
   return (
     <div className="no-drag relative flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-sunken focus-within:ring-2 focus-within:ring-accent/40">
       <span className="tnum">within {radiusLabel(value)}</span>
-      <CaretUpDown size={11} className="text-faint" />
+      <CaretUpDownIcon size={11} className="text-faint" />
       <select aria-label={ariaLabel} value={value} onChange={(e) => onChange(Number(e.target.value))} className="absolute inset-0 cursor-default opacity-0">
         {options.map((r) => (
           <option key={r} value={r}>
@@ -120,7 +120,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
       return
     }
     const workSsids = settings.workSsids.includes(n) ? settings.workSsids : [...settings.workSsids, n]
-    patch({ workSsids, ...(routerId ? { networkRouters: { ...settings.networkRouters, [n]: routerId } } : {}) })
+    void patch({ workSsids, ...(routerId ? { networkRouters: { ...settings.networkRouters, [n]: routerId } } : {}) })
     setDraft('')
     setNaming(null)
     toast.dismiss('wifi-naming')
@@ -130,12 +130,10 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
     })
   }
   const removeNetwork = (name: string): void => {
-    const ssidProjects = { ...settings.ssidProjects }
-    const networkRouters = { ...settings.networkRouters }
-    delete ssidProjects[name]
-    delete networkRouters[name]
+    const { [name]: _project, ...ssidProjects } = settings.ssidProjects
+    const { [name]: _router, ...networkRouters } = settings.networkRouters
     const before = { workSsids: settings.workSsids, ssidProjects: settings.ssidProjects, networkRouters: settings.networkRouters }
-    patch({ workSsids: settings.workSsids.filter((x) => x !== name), ssidProjects, networkRouters })
+    void patch({ workSsids: settings.workSsids.filter((x) => x !== name), ssidProjects, networkRouters })
     toast.success(`${name} removed`, { id: 'wifi', actions: [{ label: 'Undo', onClick: () => void patch(before) }] })
   }
   const addPlace = async (): Promise<void> => {
@@ -168,22 +166,22 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
     setFix(f)
     // Start with a radius that comfortably covers how precisely macOS knows where you are.
     const radius = PLACE_RADII.find((r) => r >= f.accuracy * 2) ?? PLACE_RADII[PLACE_RADII.length - 1]
-    patch({ workPlaces: [...settings.workPlaces, { name: n, lat: f.lat, lon: f.lon, radius }] })
+    void patch({ workPlaces: [...settings.workPlaces, { name: n, lat: f.lat, lon: f.lon, radius }] })
     setPlaceDraft('')
     toast.success(`${n} added`, { id: 'place', description: `Tracking runs within ${radiusLabel(radius)} of where you are now.` })
   }
   const removePlace = (name: string): void => {
-    const ssidProjects = { ...settings.ssidProjects }
-    delete ssidProjects[name]
+    const { [name]: _project, ...ssidProjects } = settings.ssidProjects
     const before = { workPlaces: settings.workPlaces, ssidProjects: settings.ssidProjects }
-    patch({ workPlaces: settings.workPlaces.filter((p) => p.name !== name), ssidProjects })
+    void patch({ workPlaces: settings.workPlaces.filter((p) => p.name !== name), ssidProjects })
     toast.success(`${name} removed`, { id: 'place', actions: [{ label: 'Undo', onClick: () => void patch(before) }] })
   }
   const setPlaceProject = (name: string, id: number | null): void => {
     const next = { ...settings.ssidProjects }
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- deletes a key of a fresh copy; the key is a place name
     if (id === null) delete next[name]
     else next[name] = id
-    patch({ ssidProjects: next })
+    void patch({ ssidProjects: next })
   }
 
   /** Shows the macOS prompt when the user has not answered it yet; opens System Settings once they said no. */
@@ -244,7 +242,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
           <Toggle
             checked={settings.autoTrack}
             onChange={(v) => {
-              patch({ autoTrack: v })
+              void patch({ autoTrack: v })
               // Asking here, when the feature is switched on, is the moment the permission makes sense.
               if (v && loc === 'notDetermined') void askLocation()
             }}
@@ -277,7 +275,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
                 const router = settings.networkRouters[s]
                 return (
                   <li key={s} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-1.5 pl-3 pr-1.5 text-[13px]">
-                    <WifiHigh size={14} className={cx('shrink-0', here ? 'text-over' : 'text-accent')} />
+                    <WifiHighIcon size={14} className={cx('shrink-0', here ? 'text-over' : 'text-accent')} />
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       <span className="truncate">{s}</span>
                       {here && <Badge tone="over">Connected</Badge>}
@@ -291,7 +289,8 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
                           <button
                             type="button"
                             onClick={() => {
-                              patch({ networkRouters: { ...settings.networkRouters, [s]: net.routerId! } })
+                              // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- this button only renders while net.routerId is set; the closure keeps that render's value
+                              void patch({ networkRouters: { ...settings.networkRouters, [s]: net.routerId! } })
                               toast.success(`${s} linked to this network`, { id: 'wifi', description: 'TTT will recognize it by its router.' })
                             }}
                             title="Use this when you are connected to this network right now: TTT will recognize it by its router"
@@ -311,13 +310,14 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
                       value={settings.ssidProjects[s] ?? null}
                       onChange={(id) => {
                         const next = { ...settings.ssidProjects }
+                        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- deletes a key of a fresh copy; the key is a network name
                         if (id === null) delete next[s]
                         else next[s] = id
-                        patch({ ssidProjects: next })
+                        void patch({ ssidProjects: next })
                       }}
                     />
                     <IconButton size="sm" label={`Remove ${s}`} onClick={() => removeNetwork(s)}>
-                      <X size={12} />
+                      <XIcon size={12} />
                     </IconButton>
                   </li>
                 )
@@ -344,7 +344,15 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
               {naming ? 'Save network' : 'Add'}
             </Button>
             {naming ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => (setNaming(null), toast.dismiss('wifi-naming'))}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setNaming(null)
+                  toast.dismiss('wifi-naming')
+                }}
+              >
                 Cancel
               </Button>
             ) : (
@@ -366,7 +374,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
                 const here = d !== null && d <= p.radius
                 return (
                   <li key={p.name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-1.5 pl-3 pr-1.5 text-[13px]">
-                    <MapPin size={14} className={cx('shrink-0', here ? 'text-over' : 'text-accent')} />
+                    <MapPinIcon size={14} className={cx('shrink-0', here ? 'text-over' : 'text-accent')} />
                     <span className="flex min-w-24 flex-1 items-center gap-2">
                       <span className="truncate">{p.name}</span>
                       {here ? <Badge tone="over">Here</Badge> : d !== null && <span className="shrink-0 text-[11px] text-faint">{awayLabel(d)}</span>}
@@ -386,7 +394,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
                       onChange={(id) => setPlaceProject(p.name, id)}
                     />
                     <IconButton size="sm" label={`Remove ${p.name}`} onClick={() => removePlace(p.name)}>
-                      <X size={12} />
+                      <XIcon size={12} />
                     </IconButton>
                   </li>
                 )

@@ -76,7 +76,7 @@ describe('restore', () => {
     const raw = new Database(b)
     raw.pragma(`user_version = ${SCHEMA_VERSION + 1}`)
     raw.close()
-    expect(checkDbFile(b)).toMatchObject({ ok: false, detail: expect.stringMatching(/newer/) })
+    expect(checkDbFile(b)).toMatchObject({ ok: false, detail: expect.stringMatching(/newer/) as string })
   })
   it('prefers the newest backup that passes the check', () => {
     const db = openDb(dbFile)

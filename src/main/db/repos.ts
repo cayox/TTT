@@ -58,7 +58,7 @@ function guarded<T>(write: () => T): T {
   try {
     return write()
   } catch (e) {
-    const code = (e as { code?: unknown })?.code
+    const code = (e as { code?: unknown } | null)?.code
     if (typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT')) {
       throw new SessionError(
         code === 'SQLITE_CONSTRAINT_UNIQUE' ? 'Another session is already running' : 'That session cannot be saved: its times or source are not valid'
@@ -104,6 +104,7 @@ export function createRepos(db: DB) {
       const info = guarded(() =>
         db.prepare("INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, NULL, ?, '', ?)").run(ts, source, pid)
       )
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the row was just inserted, so it is found
       return getSession(Number(info.lastInsertRowid))!
     },
     /**
@@ -134,6 +135,7 @@ export function createRepos(db: DB) {
           .prepare('INSERT INTO sessions (start_ts, end_ts, source, note, project_id) VALUES (?, ?, ?, ?, ?)')
           .run(s.startTs, s.endTs, s.source, s.note ?? '', s.projectId === undefined ? projects.defaultId() : s.projectId)
       )
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the row was just inserted, so it is found
       return getSession(Number(info.lastInsertRowid))!
     },
     update(id: number, patch: Partial<Omit<Session, 'id'>>): Session | null {
@@ -292,6 +294,7 @@ export function createRepos(db: DB) {
     },
     add(p: { name: string; color: ProjectColor }): Project {
       const info = db.prepare('INSERT INTO projects (name, color) VALUES (?, ?)').run(p.name.trim() || 'Untitled', p.color)
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the row was just inserted, so it is found
       return projects.get(Number(info.lastInsertRowid))!
     },
     update(id: number, patch: Partial<Omit<Project, 'id'>>): Project | null {
@@ -317,6 +320,7 @@ export function createRepos(db: DB) {
     defaultId(): number | null {
       const want = settings.get().defaultProjectId
       const active = projects.list(false)
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- active[0] is undefined when no project is active
       return active.find((p) => p.id === want)?.id ?? active[0]?.id ?? null
     },
     /** Project for a Wi-Fi started session on this SSID (case-insensitive), falling back to the default. */
@@ -324,7 +328,7 @@ export function createRepos(db: DB) {
       const map = settings.get().ssidProjects
       const key = Object.keys(map).find((k) => k.trim().toLowerCase() === ssid.trim().toLowerCase())
       const id = key !== undefined ? map[key] : undefined
-      return id !== undefined && projects.get(id) && !projects.get(id)!.archived ? id : projects.defaultId()
+      return id !== undefined && projects.get(id)?.archived === false ? id : projects.defaultId()
     }
   }
 

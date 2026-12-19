@@ -95,7 +95,7 @@ else {
     if (process.platform !== 'darwin') app.quit()
   })
 
-  app.whenReady().then(async () =>
+  void app.whenReady().then(async () =>
     guardStartup(start, {
       log: (e) => {
         // A failure before the log existed (or creating it) goes to a log in the temp folder instead.
@@ -128,6 +128,7 @@ async function start(): Promise<void> {
   const logDir = join(userData, 'logs')
   const logPath = initLog(logDir)
   console.info(
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive: getSystemVersion may be missing outside Electron
     `[app] TTT ${app.getVersion()} (${app.isPackaged ? 'packaged' : 'dev'}) starting; Electron ${process.versions.electron}, macOS ${process.getSystemVersion?.() ?? release()}, ${arch()}; crash dumps go to ${app.getPath('crashDumps')}`
   )
   const outcome = takeInstallOutcome(logDir)
@@ -204,7 +205,11 @@ async function start(): Promise<void> {
       cancelId: latest ? 2 : 1
     })
     const choice = latest ? ['restore', 'continue', 'quit'][response] : ['continue', 'quit'][response]
-    if (choice === 'quit') return (db.close(), app.quit())
+    if (choice === 'quit') {
+      db.close()
+      app.quit()
+      return
+    }
     if (choice === 'restore' && latest) {
       db.close()
       restoreAndRelaunch(latest.path)
@@ -651,6 +656,7 @@ async function start(): Promise<void> {
       toggle()
       announceUrl(r.sessions.current() ? 'Started' : 'Paused')
       return
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the branches above narrow kind to 'open'; kept as an explicit check
     } else if (a.kind === 'open') {
       // The window may not exist or not have loaded yet; it receives the page once it has.
       if (a.page) mainWindow.navigate(a.page)
@@ -671,6 +677,7 @@ async function start(): Promise<void> {
   let changelog: ChangelogEntry[] | null = null
   const readChangelog = (): ChangelogEntry[] => {
     if (changelog) return changelog
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- resourcesPath is undefined outside a packaged app
     const paths = [join(process.resourcesPath ?? '', 'CHANGELOG.md'), join(app.getAppPath(), '../../CHANGELOG.md'), join(process.cwd(), 'CHANGELOG.md')]
     for (const p of paths) {
       try {
@@ -722,12 +729,13 @@ async function start(): Promise<void> {
     // No session contents, notes, names or network names: only shapes and counts.
     return [
       `TTT ${app.getVersion()} (${app.isPackaged ? 'packaged' : 'dev'})`,
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive: getSystemVersion may be missing outside Electron
       `Electron ${process.versions.electron}, macOS ${process.getSystemVersion?.() ?? release()}, ${arch()}`,
       `Sessions: ${counts.n}${counts.first ? `, since ${dateKey(counts.first)}` : ''}; running: ${r.sessions.current() ? 'yes' : 'no'}`,
       `Projects: ${r.projects.list().length}; work networks: ${s.workSsids.length}; work places: ${s.workPlaces.length}; auto-track: ${s.autoTrack}`,
       `Monthly hours: ${Object.keys(s.projectHours).length} projects set, ${Object.values(s.projectHours).reduce((a, l) => a + l.length, 0)} changes; break rules: ${s.breakRules}; deduct: ${s.deductBreaks}`,
       `Idle ask: ${s.idleMinutes} min; forgotten after: ${s.maxSessionHours} h; shortcut: ${shortcut || 'off'}`,
-      `Database: ${integrity(db).detail}; schema v${db.pragma('user_version', { simple: true })}; backups: ${b.length}${b[0] ? `, newest ${new Date(b[0].at).toISOString()}` : ''}`,
+      `Database: ${integrity(db).detail}; schema v${String(db.pragma('user_version', { simple: true }))}; backups: ${b.length}${b[0] ? `, newest ${new Date(b[0].at).toISOString()}` : ''}`,
       '',
       'Recent log:',
       ...recentLog().slice(-80)
@@ -761,7 +769,10 @@ async function start(): Promise<void> {
       'sessions:remove': notifyChanged((id) => r.sessions.remove(id)),
       'sessions:suggest': () => suggest(),
       'schedule:get': () => r.schedule.get(),
-      'schedule:set': (s) => (r.schedule.set(s), r.schedule.get()),
+      'schedule:set': (s) => {
+        r.schedule.set(s)
+        return r.schedule.get()
+      },
       'overrides:list': (a, b) => r.overrides.list(a, b),
       'overrides:set': (o) => r.overrides.set(o),
       'overrides:apply': (o) => r.overrides.apply(o),
@@ -897,7 +908,7 @@ async function start(): Promise<void> {
   )
   // Register the helper before the first poll, so macOS knows it as an app even right after an update.
   void registerHelper()
-    .catch((e) => console.warn('[location] registering the helper failed', e))
+    .catch((e: unknown) => console.warn('[location] registering the helper failed', e))
     .finally(() => {
       if (!quitting) watcher.start()
     })

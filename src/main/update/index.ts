@@ -119,6 +119,7 @@ export function createUpdater(d: UpdaterDeps): Updater {
    */
   const download = async (): Promise<UpdateState> => {
     const release = s.releases[0]
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- releases[0] is undefined when the list is empty, which the UI can reach
     if (!release?.asset) return set({ phase: 'error', error: 'This release has no download for your Mac' })
     if (!release.asset.sha256)
       return set({ phase: 'error', error: 'GitHub lists no checksum for this download, so it cannot be verified. Download it from the release page instead.' })
@@ -196,8 +197,10 @@ export function createUpdater(d: UpdaterDeps): Updater {
         if (d.getSettings().autoCheckUpdates) void check(false)
       }
       first = setTimeout(tick, FIRST_CHECK_DELAY)
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive: not every timer implementation (such as a test's fake timers) has unref
       first.unref?.()
       timer = setInterval(tick, EVERY)
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive: not every timer implementation (such as a test's fake timers) has unref
       timer.unref?.()
     },
     stop: () => {

@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Check, ChartLineUp, Play, Plus, Timer, WifiHigh, WifiSlash, X } from '@phosphor-icons/react'
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  ChartLineUpIcon,
+  PlayIcon,
+  PlusIcon,
+  TimerIcon,
+  WifiHighIcon,
+  WifiSlashIcon,
+  XIcon
+} from '@phosphor-icons/react'
 import { BrandMark, Button, ColorPicker, DurationField, Input, ProjectDot, Toggle, Wordmark, cx } from './ui'
 import { WeekEditor } from './WeekEditor'
 import { SETTINGS_CHANGED, useTracker } from '../lib/tracker'
@@ -111,7 +122,7 @@ function ProjectsStep({ drafts, setDrafts }: { drafts: DraftProject[]; setDrafts
                   onClick={() => setDrafts(drafts.filter((_, j) => j !== i))}
                   className="no-drag grid size-7 place-items-center rounded-md text-faint hover:bg-sunken hover:text-fg"
                 >
-                  <X size={13} />
+                  <XIcon size={13} />
                 </button>
               )
             )}
@@ -119,7 +130,7 @@ function ProjectsStep({ drafts, setDrafts }: { drafts: DraftProject[]; setDrafts
         ))}
       </ul>
       {drafts.length < 6 && (
-        <Button variant="ghost" size="sm" className="mt-3 self-start" icon={<Plus size={13} />} onClick={add}>
+        <Button variant="ghost" size="sm" className="mt-3 self-start" icon={<PlusIcon size={13} />} onClick={add}>
           Add another project
         </Button>
       )}
@@ -196,7 +207,7 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
         </div>
         <div className={cx('p-4 transition-opacity duration-200', !settings.autoTrack && 'pointer-events-none opacity-45')} aria-disabled={!settings.autoTrack}>
           <div className="mb-3 flex items-center gap-2.5 text-[13px]">
-            {connected ? <WifiHigh size={16} className="text-accent" /> : <WifiSlash size={16} className="text-faint" />}
+            {connected ? <WifiHighIcon size={16} className="text-accent" /> : <WifiSlashIcon size={16} className="text-faint" />}
             {net === 'loading' ? (
               <span className="text-muted">Looking for your network…</span>
             ) : connected ? (
@@ -243,19 +254,20 @@ function AutoStep({ settings, patch }: { settings: Settings; patch: (p: Partial<
             <ul className="mt-3 flex flex-wrap gap-1.5">
               {settings.workSsids.map((s) => (
                 <li key={s} className="flex h-7 items-center gap-1.5 rounded-full border border-line-strong pl-2.5 pr-1 text-xs">
-                  <WifiHigh size={12} className="text-accent" />
+                  <WifiHighIcon size={12} className="text-accent" />
                   {s}
                   <button
                     type="button"
                     aria-label={`Remove ${s}`}
                     onClick={() => {
                       const networkRouters = { ...settings.networkRouters }
+                      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- networkRouters is the copy made just above; the name is a user-entered key
                       delete networkRouters[s]
                       patch({ workSsids: settings.workSsids.filter((x) => x !== s), networkRouters })
                     }}
                     className="no-drag grid size-5 place-items-center rounded-full text-faint hover:bg-sunken hover:text-fg"
                   >
-                    <X size={10} />
+                    <XIcon size={10} />
                   </button>
                 </li>
               ))}
@@ -314,7 +326,7 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
           runs, and starts or pauses with one click.
         </p>
         <span className="grid size-[22px] place-items-center text-accent">
-          <Timer size={20} />
+          <TimerIcon size={20} />
         </span>
         <p className="max-w-[52ch] text-muted">
           <span className="font-medium text-fg">Shortcuts.</span> <kbd>⌘↩</kbd> starts or pauses from anywhere in the app, <kbd>⌘1</kbd> to <kbd>⌘4</kbd> switch
@@ -327,9 +339,9 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
 
 function WelcomeStep() {
   const points = [
-    { icon: Timer, title: 'One click to start', text: 'From the app, the menu bar, or a shortcut.' },
-    { icon: ChartLineUp, title: 'A running balance', text: 'Overtime and undertime against your monthly hours, day by day.' },
-    { icon: WifiHigh, title: 'Hands-free at the office', text: 'Starts and stops with your work Wi-Fi, if you want it to.' }
+    { icon: TimerIcon, title: 'One click to start', text: 'From the app, the menu bar, or a shortcut.' },
+    { icon: ChartLineUpIcon, title: 'A running balance', text: 'Overtime and undertime against your monthly hours, day by day.' },
+    { icon: WifiHighIcon, title: 'Hands-free at the office', text: 'Starts and stops with your work Wi-Fi, if you want it to.' }
   ]
   return (
     <>
@@ -375,6 +387,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         saved.current = s
         const active = ps.filter((p) => !p.archived)
         const def = active.find((p) => p.id === s.defaultProjectId) ?? active[0]
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- active[0] is undefined when no project is active
         const ordered = def ? [def, ...active.filter((p) => p !== def)] : active
         setDrafts(
           ordered.length
@@ -382,12 +395,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 id: p.id,
                 name: p.name,
                 color: p.color,
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a project may have no saved hours yet; the lookup can miss
                 hoursMin: s.projectHours[String(p.id)]?.length ? hoursInMonth(s.projectHours[String(p.id)], monthOf(Date.now())) : null
               }))
             : [{ name: '', color: 'brass', hoursMin: null }]
         )
       },
-      (e) => toast.error("Couldn't load your settings", { description: errorText(e) })
+      (e: unknown) => toast.error("Couldn't load your settings", { description: errorText(e) })
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -409,13 +423,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       await saveSettings({ weekStart: settings.weekStart })
     } else if (id === 'projects') {
       const created: Record<number, number> = {}
-      for (const step of planProjects(drafts, projects)) {
-        if (step.kind === 'update') await window.api['projects:update'](step.id, { name: step.name, color: step.color })
+      for (const item of planProjects(drafts, projects)) {
+        if (item.kind === 'update') await window.api['projects:update'](item.id, { name: item.name, color: item.color })
         else {
-          const p = await window.api['projects:add']({ name: step.name, color: step.color })
-          created[step.index] = p.id
+          const p = await window.api['projects:add']({ name: item.name, color: item.color })
+          created[item.index] = p.id
           // Recorded at once: if a later call fails, Continue must update this project, not create it again.
-          setDrafts((ds) => ds.map((d, j) => (j === step.index ? { ...d, id: p.id } : d)))
+          setDrafts((ds) => ds.map((d, j) => (j === item.index ? { ...d, id: p.id } : d)))
         }
       }
       const done = savedDrafts(drafts, created)
@@ -506,7 +520,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                         done ? 'border-accent bg-accent text-accent-fg' : on ? 'border-accent text-accent' : 'border-line-strong'
                       )}
                     >
-                      {done ? <Check size={10} weight="bold" /> : i + 1}
+                      {done ? <CheckIcon size={10} weight="bold" /> : i + 1}
                     </span>
                     {s.label}
                   </button>
@@ -549,7 +563,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           </div>
           <footer className="flex items-center gap-2 border-t border-line pt-5">
             {step > 0 && (
-              <Button variant="ghost" icon={<ArrowLeft size={14} />} onClick={() => void go(step - 1)} disabled={busy}>
+              <Button variant="ghost" icon={<ArrowLeftIcon size={14} />} onClick={() => void go(step - 1)} disabled={busy}>
                 Back
               </Button>
             )}
@@ -559,14 +573,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 <Button variant="secondary" size="lg" onClick={() => void finish(false)} disabled={busy}>
                   Not now
                 </Button>
-                <Button variant="primary" size="lg" icon={<Play size={14} weight="fill" />} onClick={() => void finish(true)} disabled={busy}>
+                <Button variant="primary" size="lg" icon={<PlayIcon size={14} weight="fill" />} onClick={() => void finish(true)} disabled={busy}>
                   Start tracking
                 </Button>
               </>
             ) : (
               <Button variant="primary" size="lg" onClick={() => void go(step + 1)} disabled={busy || !ready || !canContinue}>
                 {step === 0 ? 'Set up TTT' : 'Continue'}
-                <ArrowRight size={14} />
+                <ArrowRightIcon size={14} />
               </Button>
             )}
           </footer>

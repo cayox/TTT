@@ -48,7 +48,10 @@ export function SessionEditor({
   if ((initial?.endTs ?? null) !== seenEnd) {
     const e = initial?.endTs ?? null
     setSeenEnd(e)
-    if (e !== null) (setEndDate(dateKey(e)), setEnd(formatClock(e)))
+    if (e !== null) {
+      setEndDate(dateKey(e))
+      setEnd(formatClock(e))
+    }
   }
   const [busy, setBusy] = useState(false)
 
