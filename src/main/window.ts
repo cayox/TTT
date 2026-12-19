@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, nativeTheme, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, nativeTheme, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { EVENT_NAVIGATE } from '@shared/ipc'
 import { ALLOWED_PERMISSIONS, createCrashGuard, externalLink, isAppUrl } from './guards'
 
@@ -23,8 +23,10 @@ export function createMainWindow(o: MainWindowOpts) {
   /** A page to show (ttt://open), held until the renderer has loaded and can receive it. */
   let pendingPage: string | null = null
   let loaded = false
-  /** Set once the current window has painted; before that, it shows itself (ready-to-show). */
+  /** Set once the current window has painted; before that, it shows itself (ready-to-show) if asked to. */
   let painted = false
+  /** Whether the window should be on screen once it has painted; false while it loads in the background. */
+  let wantShow = false
   let askingUnresponsive = false
   /** Set while a hung page is restarted on purpose, so that crash does not count against it. */
   let restarting = false
@@ -75,8 +77,12 @@ export function createMainWindow(o: MainWindowOpts) {
     })
     w.once('ready-to-show', () => {
       painted = true
-      w.show()
+      if (wantShow) reveal(w)
     })
+    // The Dock icon is only there while the window is; otherwise TTT lives in the menu bar.
+    w.on('show', () => void app.dock?.show())
+    w.on('hide', () => app.dock?.hide())
+    w.on('closed', () => app.dock?.hide())
 
     // The page never navigates: links to the web open in the browser, anything else goes nowhere.
     wc.on('will-navigate', (e, url) => {
@@ -148,16 +154,24 @@ export function createMainWindow(o: MainWindowOpts) {
     return w
   }
 
-  /** The window, created if there is none. Never makes a second one. */
+  /** Brings the window to the front. Without a Dock icon TTT is not the active app, so it has to take focus. */
+  const reveal = (w: BrowserWindow): void => {
+    app.focus({ steal: true })
+    w.show()
+    w.focus()
+  }
+
+  /** The window, created if there is none (loading in the background until show). Never makes a second one. */
   const ensure = (): BrowserWindow => (win && !win.isDestroyed() ? win : create())
 
   return {
     get: (): BrowserWindow | null => (win && !win.isDestroyed() ? win : null),
     ensure,
     show(): void {
+      wantShow = true
       const w = ensure()
       // A new window shows itself once it is ready to paint.
-      if (painted) (w.show(), w.focus())
+      if (painted) reveal(w)
     },
     /** Shows the window on a page; works before the page has loaded too. */
     navigate(page: string): void {

@@ -14,9 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Daily summary as CSV** in the Export menu: one row per day with start, end, break, worked, target and difference, plus a total row that matches the timesheet.
 - Exports can round in the employer's favour: start up, end down (**Settings → Data → Rounding direction**). The timesheet says which rounding it used and lists the month's vacation, sick and holiday days.
 - CSV files can use semicolons and decimal commas, as German Excel expects (**Settings → Data → CSV separator**). Commas stay the default.
+- The menu bar menu shows your balance and has **Settings…** (<kbd>⌘</kbd><kbd>,</kbd>); Quit has <kbd>⌘</kbd><kbd>Q</kbd>.
 
 ### Changed
 
+- Opened at login, TTT now starts quietly in the menu bar instead of opening its window. The Dock icon only shows while the window is open.
+- The app menu no longer offers Reload and the developer tools outside development, and gets **Settings…** with <kbd>⌘</kbd><kbd>,</kbd>.
 - With **Deduct missed breaks** on, a night shift is judged as one shift: 22:00 to 06:00 without a break loses 30 minutes, taken off the day it began. Before, it counted as 2 h and 6 h on two days, and nothing was deducted. Days that stay within their date count as before. Past months with such shifts are recalculated. The break flags in History and on the timesheet judge shifts the same way.
 - The balance no longer drops by today's whole target in the morning. Today counts once its target is met, the way flextime this month already did, and the balance on Today moves with the running timer. Stats, History's month and week totals and the timesheet agree with it; Stats and the timesheet say how much of today is still to go.
 

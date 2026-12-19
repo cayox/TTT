@@ -48,3 +48,12 @@ export async function guardStartup(start: () => Promise<void>, d: StartupGuardDe
     }
   }
 }
+
+/**
+ * Whether TTT was started by the login item (or with --hidden), and so should start quietly in
+ * the menu bar: no window, no Dock icon, until it is opened from there.
+ */
+export function launchedHidden(argv: readonly string[], platform: string, wasOpenedAtLogin: () => boolean): boolean {
+  if (argv.includes('--hidden')) return true
+  return platform === 'darwin' && wasOpenedAtLogin()
+}

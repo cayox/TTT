@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { guardStartup, startupErrorText } from './startup'
+import { guardStartup, launchedHidden, startupErrorText } from './startup'
 
 const paths = { log: '/Users/me/Library/Application Support/TTT/logs/ttt.log', data: '/Users/me/Library/Application Support/TTT' }
 
@@ -57,5 +57,16 @@ describe('startup guard', () => {
   })
   it('keeps the message short', () => {
     expect(startupErrorText(new Error('x'.repeat(5000)), paths).body.length).toBeLessThan(1000)
+  })
+})
+
+describe('launchedHidden', () => {
+  it('starts quietly when the login item opened TTT, or with --hidden', () => {
+    expect(launchedHidden(['/Applications/TTT.app/Contents/MacOS/TTT'], 'darwin', () => true)).toBe(true)
+    expect(launchedHidden(['TTT', '--hidden'], 'darwin', () => false)).toBe(true)
+  })
+  it('opens the window when started by hand or from a link', () => {
+    expect(launchedHidden(['/Applications/TTT.app/Contents/MacOS/TTT'], 'darwin', () => false)).toBe(false)
+    expect(launchedHidden(['TTT'], 'linux', () => true)).toBe(false)
   })
 })

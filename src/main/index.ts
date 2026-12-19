@@ -45,8 +45,9 @@ import { suggestProject } from '@shared/suggest'
 import { missingDays } from '@shared/missing'
 import { roundToStep } from '@shared/slots'
 import { parseTttUrl } from './url'
-import { guardStartup } from './startup'
+import { guardStartup, launchedHidden } from './startup'
 import { createMainWindow } from './window'
+import { setAppMenu } from './menu'
 import { cleanPatch } from '@shared/settings'
 import { formatClock, formatDuration, formatDurationLong } from '@shared/format'
 import type { DayOverride, Session, UpdateState } from '@shared/types'
@@ -74,13 +75,15 @@ const mainWindow = createMainWindow({
 })
 const mainWin = (): BrowserWindow | null => mainWindow.get()
 
-function showWindow(): void {
+function showWindow(page?: 'settings'): void {
   // Startup opens the window when it is done; before that its page would find no handlers.
-  if (started) mainWindow.show()
+  if (!started) return
+  if (page) mainWindow.navigate(page)
+  else mainWindow.show()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
-else app.on('second-instance', showWindow)
+else app.on('second-instance', () => showWindow())
 app.on('before-quit', () => (quitting = true))
 // macOS delivers ttt:// links here, also when the click launched the app.
 app.on('open-url', (e, url) => {
@@ -129,8 +132,15 @@ async function start(): Promise<void> {
     else console.warn(line)
   }
   void removeLeftoverDownloads(app.getPath('temp')).then((n) => n && console.info(`[update] removed ${n} leftover download${n > 1 ? 's' : ''}`))
+  // Opened by the login item: start quietly in the menu bar, without a window or Dock icon.
+  const hidden = launchedHidden(process.argv, process.platform, () => app.getLoginItemSettings().wasOpenedAtLogin)
+  if (hidden) {
+    app.dock?.hide()
+    console.info('[app] opened at login; starting in the menu bar')
+  }
   // Packaged builds get the icon from build/icon.icns; in dev the Dock would show Electron's.
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'))
+  setAppMenu({ dev: !app.isPackaged, openSettings: () => showWindow('settings') })
   app.setAboutPanelOptions({ applicationName: 'TTT', credits: 'Time Tracking Tool' })
   if (app.isPackaged) app.setAsDefaultProtocolClient('ttt')
   nativeTheme.themeSource = 'system'
@@ -230,7 +240,7 @@ async function start(): Promise<void> {
     set: (k: string, v: number): void => void db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(k, String(v)),
     del: (k: string): void => void db.prepare('DELETE FROM meta WHERE key = ?').run(k)
   }
-  const notify = createNotifier({ enabled: () => r.settings.get().notifications, onClick: showWindow })
+  const notify = createNotifier({ enabled: () => r.settings.get().notifications, onClick: () => showWindow() })
   const projectName = (id: number | null | undefined): string | null => (id == null ? null : (r.projects.get(id)?.name ?? null))
 
   // Auto-tracking by work network or work place: sessions started here go to its project.
@@ -390,6 +400,11 @@ async function start(): Promise<void> {
       // A credited day off is already complete; there is nothing to fill.
       return credited ? 0 : expectedMin
     },
+    balanceMin: () => {
+      const i = statsInput()
+      const settings = r.settings.get()
+      return settings.startingBalance + totalBalance(i.sessions, i.targets, settings, Date.now(), i.first)
+    },
     toggle: () => void toggle(),
     plannedStop: () => meta.get('plannedStop'),
     projects: () => r.projects.list(false),
@@ -399,7 +414,8 @@ async function start(): Promise<void> {
       else startManual(id)
       changed()
     },
-    open: showWindow,
+    open: () => showWindow(),
+    openSettings: () => showWindow('settings'),
     quit: () => app.quit()
   })
   function broadcast(channel: string, ...args: unknown[]): void {
@@ -846,11 +862,13 @@ async function start(): Promise<void> {
     })
   updater.start()
   started = true
-  mainWindow.ensure()
+  // At login the window loads in the background, so opening it from the menu bar is instant.
+  if (hidden) mainWindow.ensure()
+  else mainWindow.show()
   // Links that came in during startup; the window exists now, so none of them opens a second one.
   handleUrl = handleUrlNow
   for (const u of pendingUrls.splice(0)) handleUrlNow(u)
-  app.on('activate', showWindow)
+  app.on('activate', () => showWindow())
   console.info('[app] started')
 }
 

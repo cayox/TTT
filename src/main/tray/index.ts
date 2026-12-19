@@ -1,13 +1,15 @@
-import { Menu, Tray } from 'electron'
+import { Menu, Tray, type MenuItemConstructorOptions } from 'electron'
 import type { Project, Session } from '@shared/types'
 import { trayIcon } from './icon'
-import { formatClock } from '@shared/format'
+import { formatClock, formatDelta } from '@shared/format'
 
 export interface TrayDeps {
   current: () => Session | null
   todayMs: () => number
   /** Today's expected minutes; 0 on days off. */
   todayExpectedMin: () => number
+  /** The balance as Today shows it, in minutes. */
+  balanceMin: () => number
   toggle: () => void
   /** Planned clock-out time of the running session, epoch ms; null = none. */
   plannedStop: () => number | null
@@ -15,7 +17,47 @@ export interface TrayDeps {
   /** Start on a project, or move the running session to it. */
   startOn: (projectId: number) => void
   open: () => void
+  /** Opens the window on Settings. */
+  openSettings: () => void
   quit: () => void
+}
+
+/** What the menu shows; the menu is rebuilt only when this changes. */
+export interface TrayState {
+  running: boolean
+  projectId: number | null
+  projects: Project[]
+  /** Planned clock-out while running, epoch ms; null = none. */
+  plannedStop: number | null
+  todayMs: number
+  expectedMin: number
+  balanceMin: number
+}
+
+export function trayMenu(s: TrayState, d: Pick<TrayDeps, 'toggle' | 'startOn' | 'open' | 'openSettings' | 'quit'>): MenuItemConstructorOptions[] {
+  const curName = s.running ? s.projects.find((p) => p.id === s.projectId)?.name : undefined
+  const today = `Today: ${fmtHM(s.todayMs)}${s.expectedMin > 0 ? ` of ${fmtHM(s.expectedMin * 60000)}` : ''}`
+  return [
+    { label: s.running ? `Pause${curName ? ` (${curName})` : ''}` : 'Start', click: d.toggle },
+    {
+      label: s.running ? 'Switch project' : 'Start on',
+      enabled: s.projects.length > 0,
+      submenu: s.projects.map((p) => ({
+        label: p.name,
+        type: 'radio' as const,
+        checked: s.running && p.id === s.projectId,
+        click: () => d.startOn(p.id)
+      }))
+    },
+    ...(s.plannedStop !== null ? [{ label: `Clocking out at ${formatClock(s.plannedStop)}`, enabled: false }] : []),
+    { label: today, enabled: false },
+    { label: `Balance: ${formatDelta(s.balanceMin)}`, enabled: false },
+    { type: 'separator' },
+    { label: 'Open TTT', click: d.open },
+    { label: 'Settings…', accelerator: 'Command+,', click: d.openSettings },
+    { type: 'separator' },
+    { label: 'Quit TTT', accelerator: 'Command+Q', click: d.quit }
+  ]
 }
 
 export function fmtHM(ms: number): string {
@@ -47,7 +89,6 @@ export function createTray(d: TrayDeps): { refresh: () => void; destroy: () => v
     const running = !!cur
     const ms = d.todayMs()
     const projects = d.projects().filter((p) => !p.archived)
-    const curName = projects.find((p) => p.id === cur?.projectId)?.name
     const expected = d.todayExpectedMin()
     // Quantized so the icon is only redrawn when the arc visibly moves.
     const progress = expected > 0 ? Math.min(1, Math.floor((ms / (expected * 60000)) * 72) / 72) : 0
@@ -55,31 +96,20 @@ export function createTray(d: TrayDeps): { refresh: () => void; destroy: () => v
     if (key !== glyph) (tray.setImage(trayIcon({ progress, running })), (glyph = key))
     const nextTitle = running || ms > 0 ? ` ${fmtHM(ms)}` : ''
     if (nextTitle !== title) (tray.setTitle(nextTitle, { fontType: 'monospacedDigit' }), (title = nextTitle))
-    const at = running ? d.plannedStop() : null
-    const today = `Today: ${fmtHM(ms)}${expected > 0 ? ` of ${fmtHM(expected * 60000)}` : ''}`
-    const nextMenu = JSON.stringify([running, cur?.projectId ?? null, curName ?? null, projects.map((p) => [p.id, p.name]), at, today])
+    const state: TrayState = {
+      running,
+      projectId: cur?.projectId ?? null,
+      projects,
+      plannedStop: running ? d.plannedStop() : null,
+      // Whole minutes, as shown, so the menu is not rebuilt every second.
+      todayMs: Math.floor(ms / 60000) * 60000,
+      expectedMin: expected,
+      balanceMin: Math.round(d.balanceMin())
+    }
+    const nextMenu = JSON.stringify({ ...state, projects: projects.map((p) => [p.id, p.name]) })
     if (nextMenu !== menuKey) {
       menuKey = nextMenu
-      tray.setContextMenu(
-        Menu.buildFromTemplate([
-          { label: running ? `Pause${curName ? ` (${curName})` : ''}` : 'Start', click: d.toggle },
-          {
-            label: running ? 'Switch project' : 'Start on',
-            enabled: projects.length > 0,
-            submenu: projects.map((p) => ({
-              label: p.name,
-              type: 'radio' as const,
-              checked: running && p.id === cur?.projectId,
-              click: () => d.startOn(p.id)
-            }))
-          },
-          ...(at !== null ? [{ label: `Clocking out at ${formatClock(at)}`, enabled: false }] : []),
-          { label: today, enabled: false },
-          { type: 'separator' },
-          { label: 'Open TTT', click: d.open },
-          { label: 'Quit', click: d.quit }
-        ])
-      )
+      tray.setContextMenu(Menu.buildFromTemplate(trayMenu(state, d)))
     }
     return nextTickIn(running, ms)
   }

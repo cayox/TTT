@@ -25,7 +25,7 @@ TTT is a personal tool. It was built for one person's working-time setup (a Germ
 
 ## What it does
 
-- **One click to start.** Start or pause from the window, the menu bar menu or <kbd>⌘</kbd><kbd>↩</kbd>. The menu bar ring fills up as you work through the day and shows a dot while the timer runs.
+- **One click to start.** Start or pause from the window, the menu bar menu or <kbd>⌘</kbd><kbd>↩</kbd>. The menu bar ring fills up as you work through the day and shows a dot while the timer runs. The menu also shows your balance. At login TTT starts quietly in the menu bar; the Dock icon is there only while the window is open.
 - **A running overtime balance.** Each project has the monthly hours from your contract; together they are your target. TTT spreads them over each month's workdays like your weekly schedule and keeps the difference between what you worked and that target, day by day, including a balance you carry over from before. Today counts once its target is met, so the balance never drops in the morning.
 - **Hands-free at the office.** Add your work Wi-Fi and TTT starts when you join it and stops a few minutes after you leave. If macOS hides the network name, TTT recognizes the network by its router. Places without their own Wi-Fi, like a client site, work by location instead.
 - **Projects.** Every session belongs to a project, so you can see where the time went, today and over any range.
