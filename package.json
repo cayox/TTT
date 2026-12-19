@@ -15,7 +15,6 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "rebuild": "electron-rebuild -f -w better-sqlite3",
     "helper": "sh build/make-helper.sh",
     "release-notes": "node build/release-notes.mjs",
     "dist": "npm run build && npm run helper && electron-builder --mac --publish never"
@@ -24,7 +23,6 @@
     "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.2.0",
     "@eslint/js": "^10.0.1",
     "@fontsource-variable/fraunces": "^5.3.1",
     "@phosphor-icons/react": "^2.1.10",
