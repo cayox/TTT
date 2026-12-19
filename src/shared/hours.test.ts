@@ -14,7 +14,7 @@ import {
   setHoursAt,
   type HoursChange
 } from './hours'
-import { makeTargets } from './time'
+import { fromFirstSession, makeTargets } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
 
 // September 2026 starts on a Tuesday: 22 weekdays.
@@ -61,6 +61,30 @@ describe('monthHours', () => {
     expect(h.projects).toEqual([
       { projectId: 1, contractMin: 4800, countedMin: 480 },
       { projectId: 2, contractMin: 2400, countedMin: 120 }
+    ])
+  })
+})
+
+describe('the first month', () => {
+  // 160 h in September; the first session is on Monday 14th, worked in full through Friday 18th.
+  const first = t(14, 9)
+  const now = t(19, 18)
+  const sessions = [14, 15, 16, 17, 18].map((d, i) => s(i + 1, t(d, 9), t(d, 17)))
+  const targets = fromFirstSession(base(160 * 60).targets, first, now)
+  it('counts from the first session, like the balance', () => {
+    const h = monthHours({ ...base(160 * 60), targets, sessions, now })
+    // 9600 / 22 workdays: 437 for the first eight, 436 after. The nine before the 14th (3932) are not due.
+    expect(h.contractMin).toBe(9600 - 3932)
+    expect(h.countedMin).toBe(5 * 480)
+    // Was 2837 - 6112 = -54:35 behind, with the days before the first session as missed.
+    expect(h.flexBeforeTodayMin).toBe(5 * 480 - 5 * 436)
+    expect(h.workdaysPassed).toBe(5)
+  })
+  it('counts the hour history from there too', () => {
+    const out = monthTotals({ ...base(160 * 60), targets, sessions, now, count: 2 })
+    expect(out).toEqual([
+      { month: '2026-08', countedMin: 0, targetMin: 0 },
+      { month: '2026-09', countedMin: 2400, targetMin: 9600 - 3932 }
     ])
   })
 })

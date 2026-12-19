@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildMonthReport, whatsappText } from './report'
 import { csvStyle, reportCsv, reportDailyCsv, reportIcs, sessionsCsv } from './data'
 import { formatDelta, formatDuration } from './format'
-import { workedMinutesByDay } from './time'
+import { fromFirstSession, totalBalance, workedMinutesByDay } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
 import { makeTargets } from './time'
 import { holidayChecker } from './holidays'
@@ -152,6 +152,36 @@ describe('buildMonthReport today', () => {
     const r = build([s(1, t(16, 8), t(16, 17))], t(16, 17))
     expect(r.days[15]).toMatchObject({ countedMin: 540, deltaMin: 60, pendingMin: 0 })
     expect(r.pendingMin).toBe(0)
+  })
+})
+
+describe('buildMonthReport in the first month', () => {
+  it('counts from the first session, so This month agrees with the balance', () => {
+    // First session Monday 14th, 8 h every workday through Friday 18th; now Saturday 19th.
+    const sessions = [14, 15, 16, 17, 18].map((d, i) => s(i + 1, t(d, 9), t(d, 17)))
+    const now = t(19, 18)
+    const plain = makeTargets({ schedule, overrides, settings: DEFAULT_SETTINGS, monthlyMin: 0 })
+    const targets = fromFirstSession(plain, t(14, 9), now)
+    const balance = totalBalance(sessions, plain, DEFAULT_SETTINGS, now, t(14, 9))
+    const r = buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions,
+      targets,
+      overrides,
+      schedule,
+      settings: DEFAULT_SETTINGS,
+      projects,
+      balanceAtEnd: balance,
+      now
+    })
+    expect(r.days[0]).toMatchObject({ date: '2026-09-01', expectedMin: 0, deltaMin: 0 })
+    // Was −64:00: the eight uncredited workdays before the 14th read −8:00 each, while Balance said 0.
+    expect(r.deltaMin).toBe(0)
+    expect(r.deltaMin).toBe(balance)
+    expect(r.expectedMin).toBe(5 * 480)
+    // The month's target is the part from the 14th on: 13 workdays of 8 h.
+    expect(r.monthTargetMin).toBe(13 * 480)
   })
 })
 

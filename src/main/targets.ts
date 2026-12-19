@@ -1,6 +1,6 @@
 import { monthlyHoursFor } from '@shared/hours'
 import { withHolidays } from '@shared/holidays'
-import { addDays, dateKey, makeTargets, type Targets } from '@shared/time'
+import { addDays, dateKey, fromFirstSession, makeTargets, type Targets } from '@shared/time'
 import type { DayOverride } from '@shared/types'
 import type { Repos } from './db/repos'
 
@@ -17,7 +17,8 @@ export function createTargets(r: Repos, now: () => number = Date.now) {
     const ids = r.projects.list().map((p) => p.id)
     // null for a month before any monthly hours begin: there the weekly schedule is the target.
     const monthlyMin = monthlyHoursFor(settings.projectHours, ids)
-    return makeTargets({ schedule: r.schedule.get(), overrides, settings, monthlyMin })
+    // Days before the first session expect nothing, like in the running balance (fromFirstSession).
+    return fromFirstSession(makeTargets({ schedule: r.schedule.get(), overrides, settings, monthlyMin }), r.sessions.firstStart(), now())
   }
   /** Day markers from..to, public holidays included. */
   const daysOff = (from: string, to: string): DayOverride[] => withHolidays(r.overrides.list(from, to), r.settings.get().holidayRegion, from, to)

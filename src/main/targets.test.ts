@@ -54,3 +54,13 @@ describe('public holidays in targets and balance', () => {
     expect(r.overrides.list('2026-01-01', '2026-01-31')).toEqual([{ date: '2026-01-06', kind: 'custom', expectedMinutes: 480 }])
   })
 })
+
+describe('days before the first session', () => {
+  it('expect nothing, in every view that asks for targets', () => {
+    const { t } = setup()
+    // Friday 2 January lies before the first session on Monday 5th.
+    expect(t.targetsFor('2026-01-02', '2026-01-02')('2026-01-02')).toEqual({ expectedMin: 0, credited: false })
+    expect(t.statsInput().targets('2026-01-02')).toEqual({ expectedMin: 0, credited: false })
+    expect(t.targetsFor('2026-01-05', '2026-01-05')('2026-01-05')).toEqual({ expectedMin: 480, credited: false })
+  })
+})

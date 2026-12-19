@@ -283,6 +283,20 @@ export function makeTargets(o: {
   }
 }
 
+/** A day that expects nothing and is no day off. */
+export const NO_TARGET: DayTarget = { expectedMin: 0, credited: false }
+
+/**
+ * Targets that start with the first session, the rule of the running balance: a day before it
+ * expects nothing, since TTT was not tracking yet (the starting balance carries what came before).
+ * So Stats, History, the timesheet and the monthly hours count the first month from that day on,
+ * and its earlier days never read as missed. Without any session yet, today is the first day.
+ */
+export function fromFirstSession(targets: Targets, firstStartTs: number | null, now: number): Targets {
+  const first = dateKey(firstStartTs ?? now)
+  return (date) => (date < first ? NO_TARGET : targets(date))
+}
+
 export function dayBalance(date: string, actualWorkedMin: number, target: DayTarget): DayStat {
   const { expectedMin, credited } = target
   const workedMin = credited ? Math.max(actualWorkedMin, expectedMin) : actualWorkedMin
@@ -324,7 +338,9 @@ function rangeDays(range: Range): number | null {
 /**
  * Stats for a range ending on the day of `now`. The balance follows the running balance rule
  * (runningBalance) for that day; `days` keep its full stats. dayInProgress false treats that day
- * as finished, e.g. the last day of a past month: then its full balance counts.
+ * as finished, e.g. the last day of a past month: then its full balance counts. A range never
+ * starts before the day of the first session (when known), so 30 days a week after the first
+ * session are that week, not three weeks of missed workdays before it.
  */
 export function rangeStats(
   range: Range,
@@ -342,6 +358,7 @@ export function rangeStats(
   else if (firstStartTs == null)
     from = addDays(today, 1) // empty
   else from = dateKey(firstStartTs)
+  if (firstStartTs != null && dateKey(firstStartTs) > from) from = dateKey(firstStartTs)
 
   const worked = workedMinutesByDay(sessions, now, settings)
   const days: DayStat[] = []

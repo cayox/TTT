@@ -19,7 +19,8 @@ import {
   workedMinutesByDay,
   shifts,
   shiftsByDay,
-  deductionsByDay
+  deductionsByDay,
+  fromFirstSession
 } from './time'
 import { breakDeduction, checkBreaks } from './breaks'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from './format'
@@ -128,10 +129,32 @@ describe('rangeStats', () => {
     expect(totalBalance(sessions, sched(overrides), S, now, first)).toBe(r.balance)
   })
   it('7d has 7 days ending today', () => {
-    const r = rangeStats('7d', sessions, sched(overrides), S, now, first)
+    const r = rangeStats('7d', sessions, sched(overrides), S, now, t(2026, 9, 1, 9))
     expect(r.days).toHaveLength(7)
     expect(r.days[6].date).toBe('2026-09-18')
     expect(rangeStats('1y', [], sched(), S, now, null).days).toHaveLength(365)
+  })
+  it('starts no earlier than the first session', () => {
+    // First session Tuesday 1 December, now Saturday 19 December, 8 h on weekdays, every workday worked in full.
+    const first = t(2026, 12, 1, 9)
+    const now = t(2026, 12, 19, 12)
+    const worked: Session[] = []
+    for (let d = '2026-12-01'; d < '2026-12-19'; d = addDays(d, 1))
+      if (weekdayIndex(d) < 5) worked.push(sess(startOfDay(d) + 9 * 3600000, startOfDay(d) + 17 * 3600000, worked.length + 1))
+    const r = rangeStats('30d', worked, sched(), S, now, first)
+    // 30 days back reach Friday 20 November; before, its 7 weekdays to 30 November each read -8:00.
+    expect(r.days[0].date).toBe('2026-12-01')
+    expect(r.days).toHaveLength(19)
+    expect(r.totalWorked).toBe(14 * 480)
+    expect(r.totalExpected).toBe(14 * 480)
+    expect(r.balance).toBe(0) // was -56:00
+    expect(r.undertimeDays).toBe(0) // was 7
+    expect(r.avgWorkedPerWorkday).toBe(480) // was 14 * 480 / 21 = 5:20
+    // The same as the all-time balance, and every longer range is the same range.
+    expect(totalBalance(worked, sched(), S, now, first)).toBe(0)
+    for (const range of ['90d', '1y', 'all'] as const) expect(rangeStats(range, worked, sched(), S, now, first).days).toHaveLength(19)
+    // Without a first session known (Today's week), the range is not cut.
+    expect(rangeStats('30d', worked, sched(), S, now, null).days).toHaveLength(30)
   })
   it('empty data', () => {
     const r = rangeStats('all', [], sched(), S, now, null)
@@ -178,10 +201,10 @@ describe('running balance rule', () => {
   it('applies to ranges too, with today pending', () => {
     const r = rangeStats('7d', [...past, sess(wed(9), wed(12), 3)], sched(), S, wed(12), first)
     expect(r.totalWorked).toBe(540 + 360 + 180)
-    // Seven days back reach Thursday the 10th: two more workdays with nothing tracked.
-    expect(r.totalExpected).toBe(5 * 480)
+    // Seven days back would reach Thursday the 10th, but the range starts with the first session on Monday.
+    expect(r.totalExpected).toBe(3 * 480)
     expect(r.todayPendingMin).toBe(300)
-    expect(r.balance).toBe(-960 - 60)
+    expect(r.balance).toBe(60 - 120)
   })
   it('runningBalance, pendingToday and liveBalance', () => {
     const days = [
@@ -377,5 +400,38 @@ describe('makeTargets', () => {
     const tg = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: S, monthlyMin: 30 * 60 })
     const sessions = [2, 3, 4, 5, 6].map((d, i) => sess(t(2026, 11, d, 9), t(2026, 11, d, 10, 30), i + 1))
     expect(totalBalance(sessions, tg, S, t(2026, 11, 6, 20), t(2026, 11, 2, 9))).toBe(5 * (90 - 86))
+  })
+})
+
+describe('fromFirstSession', () => {
+  // 160 h in December 2026 (23 workdays), the first session on Wednesday 9 December.
+  const first = t(2026, 12, 9, 9)
+  const now = t(2026, 12, 19, 12)
+  const monthly = makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: S, monthlyMin: 160 * 60 })
+  const tg = fromFirstSession(monthly, first, now)
+  it('expects nothing before the day of the first session, and the share from it on', () => {
+    expect(tg('2026-12-08')).toEqual({ expectedMin: 0, credited: false })
+    expect(tg('2026-12-09')).toEqual(monthly('2026-12-09'))
+    expect(tg('2027-01-04')).toEqual(monthly('2027-01-04'))
+  })
+  it('turns the first month into the share of its days from then on', () => {
+    let full = 0
+    let counted = 0
+    for (let d = '2026-12-01'; d <= '2026-12-31'; d = addDays(d, 1)) ((full += monthly(d).expectedMin), (counted += tg(d).expectedMin))
+    expect(full).toBe(160 * 60)
+    // 1–8 December hold 6 of the 23 workdays: 9600 / 23 = 417.4, so 418 each (the first ones round up).
+    expect(counted).toBe(9600 - 6 * 418)
+  })
+  it('agrees with the all-time balance for a range that starts earlier', () => {
+    const worked = [sess(t(2026, 12, 9, 9), t(2026, 12, 9, 17), 1)]
+    const sched8 = fromFirstSession(sched(), first, now)
+    // Through Friday 18th: Wednesday 9th worked in full, then seven more workdays with nothing tracked.
+    expect(rangeStats('30d', worked, sched8, S, now, null).balance).toBe(totalBalance(worked, sched(), S, now, first))
+    expect(totalBalance(worked, sched(), S, now, first)).toBe(-7 * 480)
+  })
+  it('without any session, starts today', () => {
+    const none = fromFirstSession(sched(), null, now)
+    expect(none('2026-12-18').expectedMin).toBe(0)
+    expect(none('2026-12-21').expectedMin).toBe(480)
   })
 })

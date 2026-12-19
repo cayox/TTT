@@ -269,9 +269,7 @@ function HoursCard({ months, contractMin }: { months: MonthTotal[]; contractMin:
             size="sm"
             label="Per month"
             value={formatDuration(contractMin)}
-            hint={
-              Math.round(cur.targetMin) !== Math.round(contractMin) ? `${formatDuration(cur.targetMin)} this month, after days off` : 'Sum of the project hours'
-            }
+            hint={Math.round(cur.targetMin) !== Math.round(contractMin) ? `${formatDuration(cur.targetMin)} due this month` : 'Sum of the project hours'}
           />
         </div>
       </div>

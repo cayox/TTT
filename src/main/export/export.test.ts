@@ -133,7 +133,8 @@ describe('timesheet with public holidays', () => {
     expect(before[6]).toBe('2026-01-06,Tue,,,,0,0,480,-480,0.00')
     r.settings.set({ holidayRegion: 'BW' })
     const rows = exporter.dailyCsvText(2026, 0).split('\r\n')
-    expect(rows[1]).toBe('2026-01-01,Thu,Holiday,,,0,480,480,0,8.00')
+    // New Year's Day is shown, but lies before the first session: nothing is due or credited there.
+    expect(rows[1]).toBe('2026-01-01,Thu,Holiday,,,0,0,0,0,0.00')
     expect(rows[6]).toBe('2026-01-06,Tue,Holiday,,,0,480,480,0,8.00')
     expect(exporter.copyText(2026, 0)).toContain('Tue 06  Holiday')
   })
