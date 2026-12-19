@@ -165,3 +165,7 @@ The release description comes from `CHANGELOG.md`. Changes collect under `## [Un
 ```
 
 `npm run release-notes 0.7.0-beta.1` prints what the release will say, and the workflow fails when the section is missing — the app shows these notes before it updates, so a release without them is a bug.
+
+## License
+
+[MIT](LICENSE)

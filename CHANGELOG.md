@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 <!-- Release links live up here, not at the bottom, so they never become part of the oldest entry. -->
 
+[0.7.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.7.0-beta.1
 [0.6.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.6.0-beta.1
 [0.5.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.5.0-beta.1
 [0.4.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.4.0-beta.1
@@ -15,7 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [0.1.0-beta.2]: https://github.com/cayox/TTT/releases/tag/v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.1.0-beta.1
 
-## [Unreleased]
+## [0.7.0-beta.1] - 2026-12-19
 
 ### Added
 
