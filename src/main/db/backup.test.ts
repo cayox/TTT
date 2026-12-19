@@ -1,9 +1,9 @@
 import Database from 'better-sqlite3'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { BEFORE_RESTORE, KEEP_DAILY, KEEP_OTHER, backup, listBackups } from './backup'
+import { BEFORE_RESTORE, KEEP_DAILY, KEEP_OTHER, backup, dailyBackup, listBackups } from './backup'
 
 let dir: string
 let db: Database.Database
@@ -32,5 +32,29 @@ describe('backup pruning', () => {
     expect(count('manual', 'before_restore')).toBe(1)
     expect(count('manual')).toBe(KEEP_OTHER + 1)
     expect(count('daily')).toBe(KEEP_DAILY)
+  })
+})
+
+describe('a failed backup', () => {
+  it('leaves no file under a backup name, so the day is tried again', () => {
+    const t0 = new Date(2026, 0, 1, 9).getTime()
+    // Writes half a file, then fails, like VACUUM INTO on a full disk.
+    const broken = {
+      prepare: () => ({
+        run: (file: string) => {
+          writeFileSync(file, 'half')
+          throw new Error('disk full')
+        }
+      })
+    }
+    expect(() => dailyBackup(broken as unknown as Database.Database, dir, t0)).toThrow(/disk full/)
+    expect(readdirSync(dir)).toEqual([])
+    expect(dailyBackup(db, dir, t0)).toMatch(/daily-2026-01-01\.db$/)
+    expect(readdirSync(dir)).toEqual(['daily-2026-01-01.db'])
+  })
+  it('is cleaned up by the next backup', () => {
+    writeFileSync(join(dir, 'manual-2026-01-01-090000.db.tmp'), 'left over')
+    backup(db, dir, 'manual', new Date(2026, 0, 2, 9).getTime())
+    expect(readdirSync(dir)).toEqual(['manual-2026-01-02-090000.db'])
   })
 })

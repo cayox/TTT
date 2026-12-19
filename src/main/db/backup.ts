@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DB } from './index'
 import type { BackupEntry } from '@shared/types'
@@ -68,18 +68,29 @@ const safeLabel = (label: string): string => label.replace(/[^a-z0-9]+/gi, '_')
 /** Which pruning pool a backup belongs to: its kind, with the copies before a restore apart from manual ones. */
 const poolOf = (b: BackupFile): string => (b.name.endsWith(`-${safeLabel(BEFORE_RESTORE)}.db`) ? 'restore' : b.kind)
 
-/** Deletes the oldest backups beyond the limit of each kind. */
+/** A backup is written under this suffix and renamed when complete, so a failed one never takes a backup's name. */
+const PARTIAL = '.tmp'
+
+const removeQuietly = (file: string): void => {
+  try {
+    unlinkSync(file)
+  } catch {
+    /* not there */
+  }
+}
+
+/** Deletes the oldest backups beyond the limit of each kind, and what a failed backup left behind. */
 export function prune(dir: string): void {
+  // Backups are written one at a time by the one TTT, so any partial file here is from one that failed.
+  try {
+    for (const name of readdirSync(dir)) if (name.endsWith(`.db${PARTIAL}`)) removeQuietly(join(dir, name))
+  } catch {
+    /* no folder, nothing to clean */
+  }
   const pools = new Map<string, BackupFile[]>()
   for (const b of listBackups(dir)) pools.set(poolOf(b), [...(pools.get(poolOf(b)) ?? []), b])
   const drop = [...pools.entries()].flatMap(([pool, list]) => list.slice(pool === 'daily' ? KEEP_DAILY : KEEP_OTHER))
-  for (const b of drop) {
-    try {
-      unlinkSync(b.path)
-    } catch {
-      /* ignore */
-    }
-  }
+  for (const b of drop) removeQuietly(b.path)
 }
 
 /** Writes a backup of the given kind and prunes old ones. Returns its path. */
@@ -87,12 +98,17 @@ export function backup(db: DB, dir: string, kind: BackupFile['kind'], now = Date
   mkdirSync(dir, { recursive: true })
   const name = kind === 'daily' ? `daily-${stamp(now)}.db` : `${kind}-${stamp(now)}-${time(now)}${label ? `-${safeLabel(label)}` : ''}.db`
   const file = join(dir, name)
+  // Written under a temporary name: a backup that fails halfway (a full disk) must not be listed,
+  // restored from, or keep today's daily backup from being made again.
+  const partial = file + PARTIAL
+  removeQuietly(partial) // VACUUM INTO refuses to overwrite.
   try {
-    unlinkSync(file) // VACUUM INTO refuses to overwrite.
-  } catch {
-    /* not there */
+    snapshot(db, partial)
+    renameSync(partial, file)
+  } catch (e) {
+    removeQuietly(partial)
+    throw e
   }
-  snapshot(db, file)
   prune(dir)
   return file
 }
