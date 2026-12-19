@@ -221,5 +221,5 @@ export const EVENT_PROJECTS_CHANGED = 'projects:changed'
 export const EVENT_UPDATE_CHANGED = 'update:changed'
 /** All data was replaced (import): reload everything. */
 export const EVENT_DATA_REPLACED = 'data:replaced'
-/** Carries a ttt:// URL action the renderer should show, e.g. { open: 'today' }. */
+/** Carries the page a ttt://open link asks for, as a plain string: 'today', 'history', 'stats' or 'settings'. */
 export const EVENT_NAVIGATE = 'app:navigate'
