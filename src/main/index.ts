@@ -602,6 +602,17 @@ async function start(): Promise<void> {
   if (!applyShortcut(r.settings.get().globalShortcut)) console.warn('[shortcut] could not register', r.settings.get().globalShortcut)
 
   // ttt://start?project=Name, ttt://pause, ttt://toggle, ttt://open?page=history
+  // Any web page can offer such a link, and the browser only asks once whether to open TTT, so
+  // every start, pause or switch made by a link says so in a notification, also with notifications off.
+  const announceUrl = (what: string): void => {
+    const running = r.sessions.current()
+    const p = projectName(running?.projectId)
+    notify(
+      'always',
+      `${what} by a ttt:// link`,
+      running ? `Tracking${p ? ` on ${p}` : ''} since ${formatClock(running.startTs)}.` : `${formatDuration(todayMs() / 60000)} today.`
+    )
+  }
   const runUrl = (url: string): void => {
     const a = parseTttUrl(url)
     if (!a) return console.warn('[url] ignored', url.slice(0, 200))
@@ -610,12 +621,23 @@ async function start(): Promise<void> {
       const want = a.project?.toLowerCase()
       const p = want ? r.projects.list(false).find((x) => String(x.id) === want || x.name.trim().toLowerCase() === want) : undefined
       const cur = r.sessions.current()
-      if (cur && p) r.sessions.update(cur.id, { projectId: p.id })
-      else if (!cur) startManual(p?.id)
+      if (cur && p && cur.projectId !== p.id) {
+        r.sessions.update(cur.id, { projectId: p.id })
+        announceUrl('Switched project')
+      } else if (!cur) {
+        startManual(p?.id)
+        announceUrl('Started')
+      }
     } else if (a.kind === 'pause') {
-      if (r.sessions.current()) clockOut()
-    } else if (a.kind === 'toggle') return void toggle()
-    else if (a.kind === 'open') {
+      if (r.sessions.current()) {
+        clockOut()
+        announceUrl('Paused')
+      }
+    } else if (a.kind === 'toggle') {
+      toggle()
+      announceUrl(r.sessions.current() ? 'Started' : 'Paused')
+      return
+    } else if (a.kind === 'open') {
       // The window may not exist or not have loaded yet; it receives the page once it has.
       if (a.page) mainWindow.navigate(a.page)
       else mainWindow.show()

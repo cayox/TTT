@@ -98,6 +98,8 @@ TTT answers `ttt://` links, so Shortcuts, Focus modes, Raycast or Alfred can con
 | `ttt://toggle`             | Start or pause                               |
 | `ttt://open?page=history`  | Open a page: today, history, stats, settings |
 
+A web page can offer these links too, so every start, pause or project switch made by a link shows a notification, even with notifications turned off.
+
 ## Development
 
 Electron, React, Tailwind CSS and SQLite (better-sqlite3), built with electron-vite. macOS only.
