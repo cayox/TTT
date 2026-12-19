@@ -21,6 +21,7 @@ jobs:
   check:
     # Only reads the code. macOS, because some tests run the updater's shell script with the system tools.
     runs-on: macos-15
+    timeout-minutes: 20
     permissions:
       contents: read
     outputs:
@@ -80,6 +81,7 @@ jobs:
     if: github.ref_type == 'tag' || needs.check.outputs.tagged != 'true'
     # Builds from the code and uploads workflow artifacts, which needs no repository write access.
     runs-on: macos-15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -157,6 +159,7 @@ jobs:
     # The only job that can write to the repository, which publishing a release requires. It runs
     # no npm install and no build, only the release-notes script and the upload.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
