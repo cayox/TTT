@@ -87,7 +87,7 @@ The updater lives in `src/main/update`.
 2. **Offer.** The renderer shows the notes of every newer release. Nothing is downloaded until the user says so; a version can be skipped.
 3. **Download.** The zip for this Mac's architecture is streamed to a temporary folder and hashed on the way. Its SHA-256 must match the digest GitHub lists for the asset; a release without a digest is refused.
 4. **Stage.** The zip is unpacked with `ditto`, the bundle's version must be the one offered, and `codesign --verify --strict` must pass.
-5. **Install.** The app writes a small shell script and starts it detached, then quits. The script waits for TTT to exit, swaps the new bundle in, keeps the old one until the new one is in place, puts it back if the swap fails, and starts TTT again. The outcome is logged and reported at the next launch.
+5. **Install.** The app writes a small shell script and starts it detached, then quits. The script waits for TTT to exit, copies the new bundle next to the installed one and verifies its signature there while the old app is still in place, then swaps the two with renames, puts the old one back if that fails, and starts TTT again. The outcome is logged and reported at the next launch.
 
 TTT is signed ad hoc, so these checks prove a download is complete and consistent, not who built it. The trust anchor is HTTPS to GitHub and the GitHub account that publishes releases. See [SECURITY.md](../SECURITY.md).
 

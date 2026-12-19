@@ -39,6 +39,7 @@ pid=${Math.trunc(o.pid)}
 target=${q(o.target)}
 staged=${q(o.staged)}
 backup=${q(`${o.target}.old`)}
+fresh=${q(`${o.target}.new`)}
 stage=${q(o.stageDir)}
 version=${q(o.version)}
 log=${q(o.logFile)}
@@ -69,18 +70,31 @@ done
 # Gatekeeper would otherwise treat the new bundle as quarantined.
 /usr/bin/xattr -dr com.apple.quarantine "$staged" 2>/dev/null
 
-/bin/rm -rf "$backup"
-/bin/mv "$target" "$backup" || finish failed "could not move the installed app aside, so nothing was changed"
+# The new version is copied next to the installed one and checked there, while the old app is still
+# in place: a full disk or a damaged copy leaves the installed app untouched.
+/bin/rm -rf "$fresh"
+if ! ${q(ditto)} "$staged" "$fresh" || ! ${q(codesign)} --verify --strict "$fresh"; then
+  /bin/rm -rf "$fresh"
+  finish rolled-back "the new version did not copy or verify, so the installed one was left as it was"
+fi
 
-# The copy is checked again: a full disk or a damaged copy must not replace a working app.
-if ${q(ditto)} "$staged" "$target" && ${q(codesign)} --verify --strict "$target"; then
+# Then two renames in the same folder, so the app is missing only for the moment between them.
+/bin/rm -rf "$backup"
+if ! /bin/mv "$target" "$backup"; then
+  /bin/rm -rf "$fresh"
+  finish failed "could not move the installed app aside, so nothing was changed"
+fi
+if /bin/mv "$fresh" "$target"; then
   /bin/rm -rf "$backup"
   finish installed "installed"
 fi
 
 # Put the old version back: better the app you had than no app at all.
 /bin/rm -rf "$target"
-/bin/mv "$backup" "$target" && finish rolled-back "the new version did not copy or verify, so the old one was put back"
-finish failed "could not put the old version back; it is at $backup"
+if /bin/mv "$backup" "$target"; then
+  /bin/rm -rf "$fresh"
+  finish rolled-back "the new version could not be moved into place, so the old one was put back"
+fi
+finish failed "could not put the old version back; it is at $backup, the new one at $fresh"
 `
 }

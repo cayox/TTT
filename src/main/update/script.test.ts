@@ -98,22 +98,36 @@ describe('swapScript', () => {
     expect(readFileSync(updateLogFile(logDir), 'utf8')).toMatch(/update 1\.2\.3: installed/)
   })
 
-  it('puts the old bundle back when the copy does not verify', async () => {
+  it('checks the new copy while the installed app is still in place', async () => {
+    const { target, staged, stageDir } = layout()
+    const seen = join(root, 'seen.txt')
+    // Notes what is on disk at the moment the new copy is verified.
+    const codesign = stub('codesign-look', `[ -d ${JSON.stringify(target)} ] && echo installed-there >> ${JSON.stringify(seen)}; exit 0`)
+    await runScript({ target, staged, stageDir, ditto: portable().ditto, codesign })
+
+    expect(readFileSync(seen, 'utf8').trim()).toBe('installed-there')
+    expect(marker(target)).toBe('new')
+    expect(existsSync(`${target}.new`)).toBe(false)
+  })
+
+  it('leaves the installed bundle alone when the copy does not verify', async () => {
     const { target, staged, stageDir } = layout()
     const opened = await runScript({ target, staged, stageDir, ...portable(false) })
 
     expect(marker(target)).toBe('old')
     expect(existsSync(`${target}.old`)).toBe(false)
+    expect(existsSync(`${target}.new`)).toBe(false)
     expect(opened).toBe(target)
     expect(takeInstallOutcome(logDir)?.result).toBe('rolled-back')
   })
 
-  it('puts the old bundle back when the copy fails', async () => {
+  it('leaves the installed bundle alone when the copy fails', async () => {
     const { target, stageDir } = layout()
     await runScript({ target, staged: join(stageDir, 'missing.app'), stageDir, ...portable() })
 
     expect(marker(target)).toBe('old')
     expect(existsSync(`${target}.old`)).toBe(false)
+    expect(existsSync(`${target}.new`)).toBe(false)
     expect(takeInstallOutcome(logDir)?.result).toBe('rolled-back')
   })
 
@@ -133,6 +147,7 @@ describe('swapScript', () => {
     const opened = await runScript({ target, staged, stageDir, ...portable() })
 
     expect(existsSync(target)).toBe(false)
+    expect(existsSync(`${target}.new`)).toBe(false)
     expect(opened).toBe(target)
     expect(takeInstallOutcome(logDir)?.result).toBe('failed')
   })
