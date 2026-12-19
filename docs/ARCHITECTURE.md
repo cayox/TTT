@@ -24,7 +24,7 @@ Paths never travel from the renderer to the main process. File dialogs are opene
 
 ## Data model
 
-One SQLite database, `ttt.db` in the app's user data folder (`~/Library/Application Support/TTT`), opened with better-sqlite3 from the main process only. The schema is a list of migrations in `src/main/db/migrations.ts`; `PRAGMA user_version` records how many have run. Missing migrations run in one transaction after a backup of the existing file. A database with a higher version than the build knows comes from a newer TTT and is not opened for writing.
+One SQLite database, `ttt.db` in the app's user data folder (`~/Library/Application Support/TTT`), opened with better-sqlite3 from the main process only. A development build (`npm run dev`) uses `TTT-dev` next to it instead, with its own single-instance lock, so it never migrates the real database; it also does not check for updates by itself. The schema is a list of migrations in `src/main/db/migrations.ts`; `PRAGMA user_version` records how many have run. Missing migrations run in one transaction after a backup of the existing file. A database with a higher version than the build knows comes from a newer TTT and is not opened for writing.
 
 | Table           | Holds                                                                                                                                              |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |

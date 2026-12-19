@@ -110,6 +110,8 @@ npm install
 npm run dev
 ```
 
+`npm run dev` keeps its data in `~/Library/Application Support/TTT-dev`, apart from the installed TTT, so a branch with a new migration never touches your real database, and both can run at the same time.
+
 | Script              |                                                               |
 | ------------------- | ------------------------------------------------------------- |
 | `npm run dev`       | Run the app with hot reload                                   |

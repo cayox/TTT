@@ -43,6 +43,15 @@ import { formatClock, formatDuration, formatDurationLong } from '@shared/format'
 import type { Session, UpdateState } from '@shared/types'
 import type { ChangelogEntry } from '@shared/changelog'
 
+// `npm run dev` keeps its own data, lock and crash dumps in Application Support/TTT-dev: a branch
+// with a new migration would otherwise upgrade the real database for good, and a dev build would
+// refuse to start (or hand over to) the installed TTT. Before anything reads the path or takes the lock.
+if (!app.isPackaged) {
+  const devData = join(app.getPath('appData'), 'TTT-dev')
+  app.setPath('userData', devData)
+  app.setPath('crashDumps', join(devData, 'Crashpad'))
+}
+
 // Native crashes (main, renderer, GPU) leave a minidump under ~/Library/Application Support/TTT/Crashpad; nothing is sent anywhere.
 crashReporter.start({ uploadToServer: false })
 
@@ -72,40 +81,47 @@ function showWindow(page?: 'settings'): void {
   else mainWindow.show()
 }
 
-if (!app.requestSingleInstanceLock()) app.quit()
-else app.on('second-instance', () => showWindow())
-app.on('before-quit', () => (quitting = true))
-// macOS delivers ttt:// links here, also when the click launched the app.
-app.on('open-url', (e, url) => {
-  e.preventDefault()
-  handleUrl(url)
-})
-
-app.whenReady().then(() =>
-  guardStartup(start, {
-    log: (e) => {
-      // A failure before the log existed (or creating it) goes to a log in the temp folder instead.
-      if (!logFile()) {
-        try {
-          initLog(join(tmpdir(), 'TTT-logs'))
-        } catch {
-          /* the dialog still reports it */
-        }
-      }
-      logLine('fatal', 'startup failed:', e)
-    },
-    paths: () => ({ log: logFile(), data: app.getPath('userData') }),
-    showError: (title, body) => dialog.showErrorBox(title, body),
-    exit: (code) => {
-      try {
-        openedDb?.close()
-      } catch {
-        /* exiting anyway */
-      }
-      app.exit(code)
-    }
+// Another TTT is running: it gets the focus (second-instance), and this one leaves at once. Nothing
+// else is registered here, above all not start(), which would open the same database a second time.
+if (!app.requestSingleInstanceLock()) app.exit(0)
+else {
+  app.on('second-instance', () => showWindow())
+  app.on('before-quit', () => (quitting = true))
+  // macOS delivers ttt:// links here, also when the click launched the app.
+  app.on('open-url', (e, url) => {
+    e.preventDefault()
+    handleUrl(url)
   })
-)
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.whenReady().then(() =>
+    guardStartup(start, {
+      log: (e) => {
+        // A failure before the log existed (or creating it) goes to a log in the temp folder instead.
+        if (!logFile()) {
+          try {
+            initLog(join(tmpdir(), 'TTT-logs'))
+          } catch {
+            /* the dialog still reports it */
+          }
+        }
+        logLine('fatal', 'startup failed:', e)
+      },
+      paths: () => ({ log: logFile(), data: app.getPath('userData') }),
+      showError: (title, body) => dialog.showErrorBox(title, body),
+      exit: (code) => {
+        try {
+          openedDb?.close()
+        } catch {
+          /* exiting anyway */
+        }
+        app.exit(code)
+      }
+    })
+  )
+}
 
 async function start(): Promise<void> {
   if (quitting) return
@@ -833,7 +849,8 @@ async function start(): Promise<void> {
     .finally(() => {
       if (!quitting) watcher.start()
     })
-  updater.start()
+  // A dev build cannot install anything, so it does not look for updates by itself either (Settings still can).
+  if (app.isPackaged) updater.start()
   started = true
   // At login the window loads in the background, so opening it from the menu bar is instant.
   if (hidden) mainWindow.ensure()
@@ -844,7 +861,3 @@ async function start(): Promise<void> {
   app.on('activate', () => showWindow())
   console.info('[app] started')
 }
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
