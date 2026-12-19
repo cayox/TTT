@@ -112,6 +112,13 @@ describe('suggestProject', () => {
     const two = [s(1, t(2026, 10, 23, 9), t(2026, 10, 23, 12), { projectId: 2 }), s(2, t(2026, 10, 16, 9), t(2026, 10, 16, 12), { projectId: 2 })]
     expect(suggestProject(two, now, [1])).toBeNull()
   })
+  it('looks back eight whole weeks, across the change from summer time', () => {
+    // Monday 5 October (summer time) is eight weeks before Monday 30 November.
+    const list = [s(1, t(2026, 9, 5, 9), t(2026, 9, 5, 12), { projectId: 2 }), s(2, t(2026, 10, 23, 9), t(2026, 10, 23, 12), { projectId: 2 })]
+    expect(suggestProject(list, now, [1, 2])).toBe(2)
+    // Nine weeks back is too long ago.
+    expect(suggestProject([{ ...list[0], startTs: t(2026, 8, 28, 9), endTs: t(2026, 8, 28, 12) }, list[1]], now, [1, 2])).toBeNull()
+  })
 })
 
 describe('missingDays', () => {

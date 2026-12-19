@@ -1,4 +1,4 @@
-import { weekdayIndex, dateKey, startOfDay } from './time'
+import { addDays, weekdayIndex, dateKey, startOfDay } from './time'
 import type { Session } from './types'
 
 const WEEKS = 8
@@ -11,7 +11,8 @@ const HOUR = 3600000
 export function suggestProject(sessions: Session[], now: number, activeIds: number[]): number | null {
   const wd = weekdayIndex(dateKey(now))
   const tod = now - startOfDay(now)
-  const since = now - WEEKS * 7 * 864e5
+  // From the start of that weekday eight weeks back, in calendar days (a day across a DST change is not 24 h).
+  const since = startOfDay(addDays(dateKey(now), -WEEKS * 7))
   const minutes = new Map<number, number>()
   const days = new Map<number, Set<string>>()
   for (const s of sessions) {

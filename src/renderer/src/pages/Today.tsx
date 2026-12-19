@@ -140,6 +140,8 @@ export function TodayPage() {
   const view = useMemo(() => {
     if (!data) return null
     const todayStart = startOfDay(today)
+    // The next midnight, not 24 h on: the day the clocks go back has 25 hours.
+    const todayEnd = startOfDay(addDays(today, 1))
     // A session the tracker already saw stop stays in until the list catches up (moments later), still
     // counting to now, so the total does not dip and the row does not flicker out after Pause.
     const sessions = current && !data.sessions.some((s) => s.id === current.id) ? [...data.sessions, current] : data.sessions
@@ -171,8 +173,8 @@ export function TodayPage() {
     const week = rangeStats('7d', sessions, target, data.settings, now, null).days
     const wIdx = (weekdayIndex(today) - data.settings.weekStart + 7) % 7
     const weekDays: DayStat[] = week.slice(week.length - 1 - wIdx)
-    const list = sessions.filter((s) => (s.endTs ?? now) > todayStart && s.startTs < todayStart + 864e5).sort((a, b) => a.startTs - b.startTs)
-    const byProject = projectTotals(list, todayStart, todayStart + 864e5, now)
+    const list = sessions.filter((s) => (s.endTs ?? now) > todayStart && s.startTs < todayEnd).sort((a, b) => a.startTs - b.startTs)
+    const byProject = projectTotals(list, todayStart, todayEnd, now)
     // The balance from the main process, moved along with today: it only adds once today's target is met.
     const fetchedToday = rangeStats('7d', data.sessions, target, data.settings, data.fetchedAt, null).days.at(-1)?.deltaMin ?? 0
     const balance = liveBalance(data.balance, fetchedToday, week.at(-1)?.deltaMin ?? 0)
