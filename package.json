@@ -5,6 +5,9 @@
   "description": "TTT, the Time Tracking Tool",
   "main": "./out/main/index.js",
   "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "electron-vite dev --watch",
     "build": "electron-vite build",

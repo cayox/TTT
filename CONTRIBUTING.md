@@ -4,7 +4,7 @@ TTT is a personal tool, shared as is. Bug reports are welcome. For anything bigg
 
 ## Setup
 
-You need macOS 13 or later and Node.js 22 or later. The location helper needs the Xcode command line tools (`xcode-select --install`).
+You need macOS 13 or later and Node.js 22.13 or later (CI uses Node 24, the version Electron embeds; `.nvmrc` names it for nvm). The location helper needs the Xcode command line tools (`xcode-select --install`).
 
 ```bash
 npm install
