@@ -8,6 +8,7 @@ import {
   monthTotals,
   monthlyHoursFor,
   monthlyMinutes,
+  moveChange,
   normalizeChanges,
   projectsWithoutHours,
   resumeHours,
@@ -159,6 +160,26 @@ describe('hours history', () => {
       { from: null, min: 2 },
       { from: '2027-03', min: 3 }
     ])
+  })
+})
+
+describe('moveChange', () => {
+  const list: HoursChange[] = [
+    { from: null, min: 160 * 60 },
+    { from: '2027-01', min: 120 * 60 },
+    { from: '2027-03', min: 100 * 60 }
+  ]
+  it('moves a change to another month and keeps the list sorted', () => {
+    expect(moveChange(list, 2, '2026-12')).toEqual([
+      { from: null, min: 160 * 60 },
+      { from: '2026-12', min: 100 * 60 },
+      { from: '2027-01', min: 120 * 60 }
+    ])
+  })
+  it('refuses a month another change starts in, instead of merging the two', () => {
+    expect(moveChange(list, 2, '2027-01')).toBeNull()
+    // Its own month is fine.
+    expect(moveChange(list, 1, '2027-01')).toEqual(list)
   })
 })
 

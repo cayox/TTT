@@ -208,6 +208,15 @@ export function setHoursAt(changes: HoursChange[] | undefined, month: string, mi
   return list.map((c, i) => (i === idx ? { ...c, min } : c))
 }
 
+/**
+ * Moves the change at `index` to start in `month`, keeping the list sorted. Null when another
+ * change already starts that month: the two would merge and one of them would be lost.
+ */
+export function moveChange(changes: HoursChange[], index: number, month: string): HoursChange[] | null {
+  if (changes.some((c, i) => i !== index && c.from === month)) return null
+  return normalizeChanges(changes.map((c, i) => (i === index ? { ...c, from: month } : c)))
+}
+
 /** The hours end: 0 from `from` on, dropping any later changes. */
 export function endHours(changes: HoursChange[] | undefined, from: string): HoursChange[] {
   return normalizeChanges([...(changes ?? []).filter((c) => c.from === null || c.from < from), { from, min: 0 }])
