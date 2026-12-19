@@ -44,7 +44,8 @@ const shape =
     isObj(v) && required.every((k) => k in v) && Object.entries(v).every(([k, x]) => k in fields && (x === undefined || fields[k](x)))
 
 const source = oneOf(['manual', 'wifi'])
-const minutesOfDay: Check = (v) => finite(v) && (v as number) >= 0 && (v as number) <= 1440
+/** Whole minutes in a day, as the schedule, days off and an imported file all store them. */
+const minutesOfDay = int(0, 1440)
 const range = oneOf(['7d', '30d', '90d', '1y', 'all'])
 const year = int(1970, 9999)
 const month = int(0, 11)

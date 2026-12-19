@@ -42,6 +42,10 @@ describe('IPC argument checks', () => {
     expect(badArgs('sessions:update', [1, { id: 9 }])).not.toBeNull()
     expect(badArgs('schedule:set', [[480, 480, 480, 480, 480, 0, 0]])).toBeNull()
     expect(badArgs('schedule:set', [[480, 480]])).not.toBeNull()
+    // Whole minutes only, like an import: a fraction would be stored as it came.
+    expect(badArgs('schedule:set', [[480.5, 480, 480, 480, 480, 0, 0]])).not.toBeNull()
+    expect(badArgs('schedule:set', [[1441, 480, 480, 480, 480, 0, 0]])).not.toBeNull()
+    expect(badArgs('overrides:set', [{ date: '2026-12-24', kind: 'custom', expectedMinutes: 90.5 }])).not.toBeNull()
     expect(badArgs('overrides:set', [{ date: '2026-01-01', kind: 'sick', expectedMinutes: null }])).toBeNull()
     expect(badArgs('overrides:set', [{ date: '2026-01-01', kind: 'party', expectedMinutes: null }])).not.toBeNull()
     const day = { date: '2026-01-01', kind: 'vacation', expectedMinutes: null }
