@@ -437,7 +437,7 @@ export function TrackingPane({ settings, patch }: SettingsProps) {
           description={
             settings.idleMinutes
               ? `After ${settings.idleMinutes} minutes without using your Mac, or a sleep that long, TTT asks when you are back whether it was work.`
-              : 'Time away always counts as work.'
+              : 'Time away counts as work, but a session forgotten over a long sleep ends when the Mac went to sleep.'
           }
         >
           <Segmented

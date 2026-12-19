@@ -1,0 +1,23 @@
+import type { DayOverride } from '@shared/types'
+
+export interface DayOffDeps {
+  overrides: { list: (fromDate: string, toDate: string) => DayOverride[] }
+  /** Public holidays from the holiday calendar, when one is set. A 'holiday' day marker counts on its own. */
+  isHoliday?: (date: string) => boolean
+}
+
+/** Day marker kinds that are not workdays; 'custom' only changes the expected hours. */
+const OFF_KINDS: ReadonlySet<DayOverride['kind']> = new Set(['vacation', 'sick', 'holiday'])
+
+/**
+ * Whether a local 'YYYY-MM-DD' is a day off, so automatic tracking does not start on it. Weekends
+ * are not days off here: working on one is up to you; only a day you marked as off (or a public
+ * holiday) is never started automatically.
+ */
+export const isDayOff =
+  (d: DayOffDeps) =>
+  (date: string): boolean => {
+    const ov = d.overrides.list(date, date)[0]
+    if (ov && OFF_KINDS.has(ov.kind)) return true
+    return d.isHoliday?.(date) ?? false
+  }

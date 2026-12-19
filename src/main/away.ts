@@ -117,11 +117,15 @@ export function createAwayWatcher(d: AwayDeps) {
       if (!cur) return
       if (awayFrom === null || ts < awayFrom) ((awayFrom = Math.max(ts, cur.startTs)), (awaySession = cur.id))
     },
-    /** Woke up: forget a sleep too short to matter. */
+    /**
+     * Woke up: forget a sleep too short to matter. With asking about time away off, a long sleep is
+     * still kept (like being idle that long), so a session forgotten by then ends when the Mac went
+     * to sleep instead of counting the night; otherwise the next tick forgets it.
+     */
     resumed(): void {
       if (awayFrom === null) return
-      const threshold = d.idleMinutes() * 60000
-      if (threshold <= 0 || d.now() - awayFrom < threshold) reset()
+      const threshold = d.idleMinutes() * 60000 || FORGOTTEN_IDLE_MS
+      if (d.now() - awayFrom < threshold) reset()
     },
     get away(): number | null {
       return awayFrom

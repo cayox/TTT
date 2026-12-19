@@ -3,7 +3,7 @@ import { createWifiWatcher, distanceM, matchWorkNetwork, matchWorkPlace } from '
 import { bundleOf, parseArpMac, parseRouteGateway, parseWifiDevice } from './ssid'
 import { parseFix } from './location'
 
-function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string, string> } = {}) {
+function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string, string>; isDayOff?: (date: string) => boolean } = {}) {
   let t = 1_000_000
   let ssid: string | null = null
   let router: string | null = null
@@ -23,7 +23,8 @@ function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string
     onStop,
     isRunning: () => running,
     isWifiSession: () => running && !!opts.wifiSession,
-    learnRouter
+    learnRouter,
+    isDayOff: opts.isDayOff
   })
   return {
     w,
@@ -37,6 +38,37 @@ function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string
     time: () => t
   }
 }
+
+describe('days off', () => {
+  it('does not start on a day off, but still stops its own session and starts again the next day', async () => {
+    let off = true
+    const isDayOff = vi.fn(() => off)
+    const s = setup(5, { isDayOff })
+    s.set('Office')
+    await s.w.tick()
+    await s.w.tick()
+    expect(s.onStart).not.toHaveBeenCalled()
+    expect(isDayOff).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/))
+    // Started by hand on the day off: a manual session is never stopped by the watcher.
+    s.setRunning(true)
+    s.set(null)
+    s.adv(10)
+    await s.w.tick()
+    expect(s.onStop).not.toHaveBeenCalled()
+    s.setRunning(false)
+    off = false
+    s.set('Office')
+    await s.w.tick()
+    expect(s.onStart).toHaveBeenCalledOnce()
+    // A session it started ends on leaving even if the day turns into a day off meanwhile.
+    off = true
+    s.set(null)
+    const seen = s.time()
+    s.adv(6)
+    await s.w.tick()
+    expect(s.onStop).toHaveBeenCalledWith(seen)
+  })
+})
 
 describe('wifi watcher', () => {
   it('starts on work ssid, case-insensitive/trimmed', async () => {

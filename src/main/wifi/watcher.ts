@@ -1,5 +1,6 @@
 import type { LocationFix, WorkPlace } from '@shared/types'
 import { matchWorkPlace } from '@shared/places'
+import { dateKey } from '@shared/time'
 import { logRepeated } from '../log'
 
 export { distanceM, matchWorkPlace } from '@shared/places'
@@ -36,6 +37,8 @@ export interface WifiWatcherOpts {
   saveHold?: (since: number | null) => void
   /** When the app last knew a session was running (the heartbeat); bounds a Wi-Fi session taken over after a restart. */
   lastAlive?: () => number | null
+  /** A vacation, sick day or holiday (local 'YYYY-MM-DD'): nothing starts automatically then; stopping still works. */
+  isDayOff?: (date: string) => boolean
   /** Receives each start and stop decision with its reason, for the log. No network names. */
   log?: (line: string) => void
   pollMs?: number
@@ -82,6 +85,8 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
   let heldSince: number | null = o.loadHold?.() ?? null
   let offSince: number | null = null
   let lastTick: number | null = null
+  /** The day off on which a start was last skipped, so the log says so once a day, not every poll. */
+  let skippedOn: string | null = null
   const log = (line: string): void => o.log?.(line)
   const setHold = (since: number | null): void => {
     if (since === heldSince) return
@@ -146,7 +151,12 @@ export function createWifiWatcher(o: WifiWatcherOpts) {
       }
       if (onWork) {
         lastSeen = t
-        if (cfg.autoTrack && !running && heldSince === null) {
+        const dayOff = cfg.autoTrack && !running && heldSince === null && !!o.isDayOff?.(dateKey(t))
+        if (dayOff && skippedOn !== dateKey(t)) {
+          skippedOn = dateKey(t)
+          log('[auto] at work on a day off; not starting')
+        }
+        if (cfg.autoTrack && !running && heldSince === null && !dayOff) {
           startedByWatcher = true
           log(`[auto] start: ${netMatch ? 'on a work network' : 'at a work place'}`)
           o.onStart(match!)

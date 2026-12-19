@@ -26,6 +26,7 @@ import {
 } from '@shared/time'
 import { unionLength } from '@shared/intervals'
 import { createWifiWatcher } from './wifi/watcher'
+import { isDayOff } from './dayOff'
 import { getCurrentNetwork } from './wifi/ssid'
 import { locate, locationStatus, openLocationSettings, recentFix, registerHelper, requestLocation } from './wifi/location'
 import { createExporter } from './export'
@@ -244,6 +245,8 @@ async function start(): Promise<void> {
       r.settings.set({ networkRouters: { ...r.settings.get().networkRouters, [name]: routerId } })
     },
     // Kept in meta like the planned stop, so a restart at the office does not start tracking again.
+    // Marked as vacation, sick or a holiday: being at work does not start tracking.
+    isDayOff: isDayOff({ overrides: r.overrides }),
     loadHold: () => meta.get('wifiHold'),
     saveHold: (since) => (since === null ? meta.del('wifiHold') : meta.set('wifiHold', since)),
     lastAlive: () => meta.get('heartbeat'),

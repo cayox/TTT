@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Automatic tracking no longer starts on a day you marked as vacation, sick or a holiday. Starting by hand still works.
+- With **Ask about time away** off, a session left running through a long sleep (overnight, say) now ends when the Mac went to sleep once it counts as forgotten, instead of counting the night as work.
 - Daily backups written by an unreleased test build (database version 7) can be restored again. TTT turns them back into the current format, taking each weekday's newest hours, instead of refusing them as coming from a newer TTT.
 
 ## [0.6.0-beta.1] - 2026-12-17

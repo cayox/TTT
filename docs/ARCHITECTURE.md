@@ -61,13 +61,13 @@ The watcher (`src/main/wifi/watcher.ts`) polls every few seconds while automatic
 
 - **Which network.** The SSID comes from `networksetup` or, when macOS hides it, from the helper. The router's MAC address (default gateway via `route`, then `arp`) is read alongside. A work network matches by name, or by its router when the name is hidden. When a network is seen with both, its router is remembered, so it is recognized later without Location access.
 - **Which place.** Only when work places are set and no work network matches, the helper is asked for a location, at most once a minute, with the last fix kept through short gaps. A place matches when the fix lies within its radius.
-- **Start.** On a work network or at a work place, with no session running, a session starts on the project assigned to that network or place.
+- **Start.** On a work network or at a work place, with no session running, a session starts on the project assigned to that network or place. Not on a day marked as vacation, sick or holiday (`src/main/dayOff.ts`); starting by hand still works then.
 - **Stop.** A session the watcher started ends once the Mac has been off work for the grace period (minimum one minute). It ends at the last time work was seen, not when the grace period runs out.
 - **Clocking out by hand** while still at work holds automatic tracking until you have left for the grace period, so it does not start again right away.
 - **Sleep.** A long gap between polls means the Mac slept. A session the watcher started ends at the last sighting before sleep.
 - **Restart.** Whether the watcher owns the running session is kept in memory and recovered from the session's `source` after a restart.
 
-Away detection (`src/main/away.ts`) is separate: when there was no input for a while, or the Mac slept, while any session ran, TTT asks on return whether that time was work. Sessions running unusually long are caught there too.
+Away detection (`src/main/away.ts`) is separate: when there was no input for a while, or the Mac slept, while any session ran, TTT asks on return whether that time was work. Sessions running unusually long are caught there too; one that is still running after a long sleep ends when the Mac went to sleep, also with asking about time away turned off.
 
 A heartbeat is written to `meta` while a session runs. A session left open by a quit, crash or power loss is ended from that heartbeat at the next launch, so it does not turn into a phantom overnight session.
 

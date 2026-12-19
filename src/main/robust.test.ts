@@ -87,6 +87,31 @@ describe('away watcher', () => {
     a.w.tick()
     expect(a.calls).toEqual([`stop@${18 * 60 + 1}`, 'forgotten:stopped'])
   })
+  it('with asking off, ends a session forgotten overnight when the Mac went to sleep', () => {
+    // Started at 8:00, asleep from 12:00 until 7:00 the next morning (23 h of session by then).
+    const a = away({ idleMinutes: () => 0 })
+    a.w.suspended(12 * H)
+    a.set(31 * H, 0)
+    a.w.resumed()
+    a.w.tick()
+    expect(a.deps.ask).not.toHaveBeenCalled()
+    expect(a.calls).toEqual([`stop@${12 * 60}`, 'forgotten:stopped'])
+    expect(a.stopped()).toBe(12 * H)
+  })
+  it('with asking off, leaves shorter sleeps alone', () => {
+    // A 20 min nap is forgotten on waking; a 2 h sleep in a session under 12 h is not asked about either.
+    const a = away({ idleMinutes: () => 0 })
+    a.w.suspended(10 * H)
+    a.set(10 * H + 20 * M, 0)
+    a.w.resumed()
+    expect(a.w.away).toBeNull()
+    a.w.suspended(11 * H)
+    a.set(13 * H, 0)
+    a.w.resumed()
+    a.w.tick()
+    expect(a.calls).toEqual([])
+    expect(a.w.away).toBeNull()
+  })
   it('only warns about a long session while you are at the Mac, once', () => {
     const a = away()
     a.set(20 * H + M, 10)
