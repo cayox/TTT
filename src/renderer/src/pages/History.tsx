@@ -121,7 +121,6 @@ function DayRow({
   const act = useSessionActions(refetch)
   const toast = useToast()
   const quiet = future ? !override && !holiday : stat.expectedMin === 0 && stat.workedMin === 0 && !override && !holiday
-  const actual = stat.credited ? Math.max(0, stat.workedMin) : stat.workedMin
   const run = async (fn: () => Promise<unknown>, fail: string): Promise<boolean> => {
     try {
       await fn()
@@ -204,7 +203,9 @@ function DayRow({
             <p className="text-[13px] text-muted">This day is still ahead. You can mark it as time off now; sessions can be added once it has started.</p>
           )}
           {!future && sessions.length === 0 && editing !== 'new' && (
-            <p className="text-[13px] text-muted">No sessions recorded{stat.credited ? `; ${formatDuration(actual)} tracked, day is credited` : ''}.</p>
+            <p className="text-[13px] text-muted">
+              No sessions recorded{stat.credited ? `; the day counts as ${formatDuration(stat.expectedMin)}, credited` : ''}.
+            </p>
           )}
           {sessions.map((s) =>
             editing === s.id ? (
