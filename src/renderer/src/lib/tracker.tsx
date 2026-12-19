@@ -50,6 +50,9 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const [picked, setPicked] = useState<number | null>(null)
   const [suggested, setSuggested] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  // The guard against a second press: state only changes with the next render, so two quick
+  // presses (a double click, Space and ⌘↩) would both still see busy as false.
+  const busyRef = useRef(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const loaded = useRef(false)
   const toast = useToast()
@@ -102,7 +105,8 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const nextProjectId = pickedValid ? picked : (suggestedProjectId ?? resolveDefault(projects, settings))
 
   const toggle = useCallback(async () => {
-    if (busy) return
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     try {
       if (current) await window.api['sessions:stop']()
@@ -111,9 +115,10 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       toast.error(current ? "Couldn't pause tracking" : "Couldn't start tracking", { description: errorText(e) })
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
-  }, [busy, current, nextProjectId, refresh, toast])
+  }, [current, nextProjectId, refresh, toast])
 
   const stopAt = useCallback(
     async (ts: number) => {
