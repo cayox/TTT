@@ -93,7 +93,7 @@ export interface IpcContract {
   'export:csvDaily': [[year: number, month: number], string | null]
   /** The month's sessions as a calendar file (.ics) via a save dialog. */
   'export:ics': [[year: number, month: number], string | null]
-  /** Act on the last saved PDF (main remembers the path; the renderer never passes one). */
+  /** Act on the file the last export saved: PDF, CSV, calendar or JSON (main remembers the path; the renderer never passes one). */
   'export:openLast': [[], void]
   'export:revealLast': [[], void]
   'export:shareLast': [[], void]

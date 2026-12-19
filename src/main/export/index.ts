@@ -19,7 +19,12 @@ export function createExporter(
     sessions: ReturnType<Repos['sessions']['list']>
   }
 ) {
-  let lastPdf: string | null = null
+  /**
+   * The file the last export saved, whatever kind: the PDF, a CSV, a calendar file or the JSON
+   * export from Settings. "Open", "Show in Finder" and "Share" in the toast right after an export act
+   * on it, so every save sets it.
+   */
+  let lastSaved: string | null = null
 
   function report(year: number, month: number): MonthReport {
     const now = Date.now()
@@ -76,7 +81,7 @@ export function createExporter(
     } finally {
       win.destroy()
     }
-    lastPdf = res.filePath
+    lastSaved = res.filePath
     return res.filePath
   }
 
@@ -86,7 +91,7 @@ export function createExporter(
     const res = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts)
     if (res.canceled || !res.filePath) return null
     await writeFile(res.filePath, text, 'utf8')
-    lastPdf = res.filePath
+    lastSaved = res.filePath
     return res.filePath
   }
   const base = (year: number, month: number, name: string): string => `Timesheet ${year}-${pad(month + 1)}${name ? ` ${name}` : ''}`
@@ -126,12 +131,12 @@ export function createExporter(
         return false
       }
     },
-    openLast: (): void => void (lastPdf && shell.openPath(lastPdf)),
-    revealLast: (): void => void (lastPdf && shell.showItemInFolder(lastPdf)),
-    /** macOS share sheet with the PDF, e.g. to send it through WhatsApp, Mail or AirDrop. */
+    openLast: (): void => void (lastSaved && shell.openPath(lastSaved)),
+    revealLast: (): void => void (lastSaved && shell.showItemInFolder(lastSaved)),
+    /** macOS share sheet with the last saved file (usually the timesheet PDF), e.g. to send it through WhatsApp, Mail or AirDrop. */
     shareLast(win: BrowserWindow | null): void {
-      if (!lastPdf || !win) return
-      new ShareMenu({ filePaths: [lastPdf] }).popup({ window: win })
+      if (!lastSaved || !win) return
+      new ShareMenu({ filePaths: [lastSaved] }).popup({ window: win })
     }
   }
 }
