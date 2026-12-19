@@ -1,7 +1,7 @@
-import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex, type Targets } from './time'
+import { addDays, dateKey, dayBalance, deductionsByDay, shiftsByDay, splitSessionsByDay, startOfDay, weekdayIndex, type Targets } from './time'
 import { formatClock, formatDelta, formatDuration } from './format'
-import { MIN_REST_MIN, breakDeduction, checkBreaks, restViolations, sundayWorkDays } from './breaks'
-import { exclusiveParts } from './intervals'
+import { MIN_REST_MIN, checkBreaks, restViolations, sundayWorkDays } from './breaks'
+import { exclusiveParts, unionLength } from './intervals'
 import type { DayKind, DayOverride, Project, ProjectColor, Session, Settings } from './types'
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -36,11 +36,11 @@ export interface ReportDay {
   kind: DayKind | null
   /** After today: shown blank on the sheet. */
   future: boolean
-  /** Breaks of at least 15 min between sessions. */
+  /** Breaks of at least 15 min between sessions on this calendar day. */
   breakMin: number
-  /** Missed legal break taken off the counted time (with deductBreaks). */
+  /** Missed legal break taken off the counted time (with deductBreaks), judged per shift. */
   deductedMin: number
-  /** Why the day breaks the German break rules; null when it does not (or the rules are off). */
+  /** Why the shift that began on this day breaks the German break rules; null when it does not (or the rules are off). */
   breakIssue: string | null
   /** §5: the rest before this day was too short; null when it was not (or the rules are off). */
   restIssue: string | null
@@ -104,7 +104,11 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 export function buildMonthReport(o: {
   year: number
   month: number
-  /** The month's sessions, and the day before it (for rest periods across the month's start). */
+  /**
+   * The month's sessions, with a few days either side: a shift that began before the month or runs
+   * into the next one is judged as a whole (break deduction and rules), and rest periods across the
+   * month's start are checked.
+   */
   sessions: Session[]
   /** Daily targets from the monthly hours (see makeTargets). */
   targets: Targets
@@ -132,7 +136,8 @@ export function buildMonthReport(o: {
   const rest = new Map(rules ? restViolations(o.sessions, MIN_REST_MIN, o.now).map((v) => [v.date, v]) : [])
   const restDays = new Map(rules ? sundayWorkDays(o.sessions, o.isHoliday, o.now).map((x) => [x.date, x.kind]) : [])
 
-  for (let d = first; d < next; d = addDays(d, 1)) {
+  /** A day's parts of the sessions, with start and end rounded as the sheet shows them. */
+  const daySegments = (d: string): ReportSegment[] => {
     const a = startOfDay(d)
     const b = startOfDay(addDays(d, 1))
     const segments: ReportSegment[] = []
@@ -145,12 +150,29 @@ export function buildMonthReport(o: {
       const project = s.projectId != null ? (names.get(s.projectId) ?? null) : null
       segments.push({ startTs: from, endTs: to, running, project, note: s.note, sessionId: s.id })
     }
-    segments.sort((x, y) => x.startTs - y.startTs)
+    return segments.sort((x, y) => x.startTs - y.startTs)
+  }
+  // Every day with work, also around the month, so breaks are judged per shift (see shifts in
+  // time.ts) on the times the sheet shows. With exact times this is workedMinutesByDay's deduction.
+  const segsByDay = new Map<string, ReportSegment[]>()
+  for (const x of splitSessionsByDay(o.sessions, o.now)) if (!segsByDay.has(x.date)) segsByDay.set(x.date, daySegments(x.date))
+  const spans = [...segsByDay.values()].flat()
+  const perDay: Record<string, number> = {}
+  for (const [d, segs] of segsByDay) {
+    const min = unionLength(segs.map((x) => ({ a: x.startTs, b: x.endTs }))) / 60000
+    if (min > 0) perDay[d] = min
+  }
+  const deductions = o.settings.deductBreaks ? deductionsByDay(spans, o.now, perDay) : {}
+  const shiftWork = rules ? shiftsByDay(spans, o.now) : {}
+
+  for (let d = first; d < next; d = addDays(d, 1)) {
+    const segments = segsByDay.get(d) ?? daySegments(d)
     // Time covered twice (overlapping sessions) counts once: in Worked, and in By project for the session that started first.
     for (const { item, ms } of exclusiveParts(segments.map((x) => ({ a: x.startTs, b: x.endTs, project: x.project }))))
       if (ms > 0) byProject.set(item.project, (byProject.get(item.project) ?? 0) + ms / 60000)
     const check = checkBreaks(segments.map((x) => ({ a: x.startTs, b: x.endTs })))
-    const deductedMin = o.settings.deductBreaks ? breakDeduction(check.workedMin, check.breakMin) : 0
+    // A missed break is judged per shift: a night shift's comes off the day it began.
+    const deductedMin = deductions[d] ?? 0
     // Whole minutes per day, like the app (workedMinutesByDay), so the totals are the sums of the rows.
     const trackedMin = Math.round(check.workedMin)
     const future = d > today
@@ -173,7 +195,7 @@ export function buildMonthReport(o: {
       future,
       breakMin: check.breakMin,
       deductedMin,
-      breakIssue: o.settings.breakRules && !future ? breakIssueText(check) : null,
+      breakIssue: rules && !future && shiftWork[d] ? breakIssueText(checkBreaks(shiftWork[d])) : null,
       restIssue: !future && rest.has(d) ? `Only ${formatDuration(rest.get(d)!.restMin)} h rest before` : null,
       restDayWork: !future ? (restDays.get(d) ?? null) : null
     })

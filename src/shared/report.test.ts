@@ -88,6 +88,51 @@ describe('buildMonthReport ArbZG flags', () => {
   })
 })
 
+describe('buildMonthReport break deduction per shift', () => {
+  const report = (sessions: Session[], year: number, month: number, exportRoundMin = 0) =>
+    buildMonthReport({
+      year,
+      month,
+      sessions,
+      targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: [],
+      settings: { ...DEFAULT_SETTINGS, exportName: '', deductBreaks: true, breakRules: true, exportRoundMin },
+      projects,
+      balanceAtEnd: 0,
+      now: new Date(2026, 11, 19, 12).getTime()
+    })
+  const at = (m: number, d: number, h: number, mi = 0): number => new Date(2026, m, d, h, mi).getTime()
+  it("takes a night shift's missed break off the day it began, like the balance", () => {
+    // Tuesday 15 September 22:00 to Wednesday 6:00, no break: 30 min off Tuesday (2 h → 1:30).
+    const list = [s(1, at(8, 15, 22), at(8, 16, 6)), s(2, at(8, 17, 9), at(8, 17, 15, 30))]
+    const r = report(list, 2026, 8)
+    expect(r.days[14]).toMatchObject({ trackedMin: 120, deductedMin: 30, countedMin: 90, breakIssue: '30 min break missing' })
+    expect(r.days[15]).toMatchObject({ trackedMin: 360, deductedMin: 0, countedMin: 360, breakIssue: null })
+    // 6:30 on the 17th without a break: 30 min, but never below 6 h.
+    expect(r.days[16]).toMatchObject({ trackedMin: 390, deductedMin: 30, countedMin: 360 })
+    const app = workedMinutesByDay(list, 0, { deductBreaks: true })
+    for (const d of r.days) expect(d.countedMin).toBe(app[d.date] ?? 0)
+  })
+  it("judges a shift across the month's end as a whole, in both months", () => {
+    // Wednesday 30 September 23:00 to Thursday 1 October 7:00: 8 h, 30 min off the 30th (1 h → 0:30).
+    const list = [s(1, at(8, 30, 23), at(9, 1, 7))]
+    const sep = report(list, 2026, 8)
+    const oct = report(list, 2026, 9)
+    expect(sep.days[29]).toMatchObject({ trackedMin: 60, countedMin: 30 })
+    expect(oct.days[0]).toMatchObject({ trackedMin: 420, countedMin: 420, deductedMin: 0 })
+    const app = workedMinutesByDay(list, 0, { deductBreaks: true })
+    expect([sep.days[29].countedMin, oct.days[0].countedMin]).toEqual([app['2026-09-30'], app['2026-10-01']])
+  })
+  it('judges the rounded times the sheet shows', () => {
+    // 21:50–06:10 is 8:20 exact; at 30 min it shows 22:00–06:00. Either way 30 min come off the 15th.
+    const list = [s(1, at(8, 15, 21, 50), at(8, 16, 6, 10))]
+    const r = report(list, 2026, 8, 30)
+    expect(r.days[14]).toMatchObject({ trackedMin: 120, deductedMin: 30, countedMin: 90 })
+    expect(r.days[15]).toMatchObject({ trackedMin: 360, countedMin: 360 })
+    expect(r.countedMin).toBe(r.days.reduce((a, d) => a + d.countedMin, 0))
+  })
+})
+
 describe('buildMonthReport today', () => {
   it('leaves today out of +/− until its target is met, like the running balance', () => {
     // Tuesday 15th 8:00 worked (0), Wednesday 16th is today with 3 h of 8 h so far.

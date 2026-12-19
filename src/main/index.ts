@@ -513,7 +513,8 @@ async function start(): Promise<void> {
     const now = Date.now()
     const today = dateKey(now)
     const settings = r.settings.get()
-    const sessions = r.sessions.list(startOfDay(now), now + 1)
+    // From yesterday on, so a night shift that began then is judged whole for the counted time.
+    const sessions = r.sessions.list(startOfDay(now) - 864e5, now + 1)
     const work = workByDay(sessions, now)[today] ?? []
     const { expectedMin, credited } = targetsFor(today, today)(today)
     const countedMin = workedMinutesByDay(sessions, now, settings)[today] ?? 0

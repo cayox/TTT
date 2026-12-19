@@ -60,3 +60,31 @@ describe('timesheet balance of a past month', () => {
     expect(text).toContain('*Balance:* −4:00')
   })
 })
+
+describe('timesheet with a night shift and break deduction', () => {
+  for (const exportRoundMin of [0, 15])
+    it(`agrees with the balance${exportRoundMin ? ' with rounded times' : ''}`, () => {
+      const r = createRepos(openDb(':memory:'))
+      // From 1 September on, so the balance at month end is this month's alone.
+      r.sessions.add({ startTs: at(1, 9), endTs: at(1, 17), source: 'manual' })
+      r.sessions.add({ startTs: at(15, 21, 52), endTs: at(16, 6, 7), source: 'manual' })
+      r.sessions.add({ startTs: at(30, 22, 3), endTs: new Date(2026, 9, 1, 5, 58).getTime(), source: 'manual' })
+      r.settings.set({ deductBreaks: true, exportRoundMin })
+      const exporter = createExporter(r, () => {
+        const overrides = r.overrides.list('2026-01-01', '2026-12-31')
+        return {
+          first: r.sessions.firstStart(),
+          overrides,
+          targets: makeTargets({ schedule: r.schedule.get(), overrides, settings: r.settings.get(), monthlyMin: 0 }),
+          sessions: r.sessions.list(0, Date.now())
+        }
+      })
+      const text = exporter.copyText(2026, 8)
+      const thisMonth = /\*This month:\* (\S+)/.exec(text)![1]
+      expect(/\*Balance:\* (\S+)/.exec(text)![1]).toBe(thisMonth)
+      // Each night loses its 30 min on the day it began: 2:08 (2:15 rounded) and 1:57 (2:00) less 0:30.
+      expect(text).toContain(exportRoundMin ? 'Tue 15  21:45–00:00   1:45' : 'Tue 15  21:52–00:00   1:38')
+      expect(text).toContain(exportRoundMin ? 'Wed 16  00:00–06:00   6:00' : 'Wed 16  00:00–06:07   6:07')
+      expect(text).toContain(exportRoundMin ? 'Wed 30  22:00–00:00   1:30' : 'Wed 30  22:03–00:00   1:27')
+    })
+})

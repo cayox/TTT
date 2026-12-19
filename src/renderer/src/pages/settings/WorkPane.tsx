@@ -121,7 +121,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
             checked={settings.breakRules}
             onChange={(v) => patch({ breakRules: v })}
             label="Watch the break rules"
-            description="Reminds you when a break is due, plans it into the finish time on Today, and flags days that miss it in History and on timesheets."
+            description="Reminds you when a break or the 10 h limit is near and when a day starts with less than 11 h of rest, plans the break into the finish time on Today, and flags days that miss the rules or have Sunday work in History and on timesheets."
           />
         </div>
         <div className="px-4 py-3.5">
@@ -129,7 +129,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
             checked={settings.deductBreaks}
             onChange={(v) => patch({ deductBreaks: v })}
             label="Deduct missed breaks"
-            description="Takes a missed break off the counted time, as most payroll systems do. 6 h 20 min without a break counts as 6 h."
+            description="Takes a missed break off the counted time, as most payroll systems do. 6 h 20 min without a break counts as 6 h. A night shift past midnight counts as one shift, its break taken off the day it began."
           />
         </div>
       </Section>

@@ -11,7 +11,7 @@ import { useTracker } from '../lib/tracker'
 import { isTyping, modalOpen } from '../lib/keys'
 import { dayShort, monthYear, WEEKDAYS_SHORT } from '../lib/dates'
 import type { Tone } from '../components/ui'
-import { addDays, dateKey, runningBalance, startOfDay, weekdayIndex, workByDay, workedMinutesByDay, type DayTarget } from '../../../shared/time'
+import { addDays, dateKey, runningBalance, shiftsByDay, startOfDay, weekdayIndex, workedMinutesByDay, type DayTarget } from '../../../shared/time'
 import { calendarRows, groupWeeks, monthDays, moveDay, pastDays } from './history/month'
 import { overlappingIds } from '../../../shared/intervals'
 import { MIN_REST_MIN, checkBreaks, restViolations, sundayWorkDays } from '../../../shared/breaks'
@@ -289,7 +289,8 @@ export function HistoryPage() {
     const id = ++request.current
     try {
       const [s, o, sch, st, tg] = await Promise.all([
-        window.api['sessions:list'](startOfDay(first) - 86400000, startOfDay(nextFirst)),
+        // A week either side, so shifts across the month's edges are judged whole like in the balance.
+        window.api['sessions:list'](startOfDay(addDays(first, -7)), startOfDay(addDays(nextFirst, 7))),
         window.api['overrides:list'](first, last),
         window.api['schedule:get'](),
         window.api['settings:get'](),
@@ -373,7 +374,8 @@ export function HistoryPage() {
   const breakIssues = useMemo(() => {
     const out = new Map<string, string>()
     if (!settings.breakRules) return out
-    for (const [date, work] of Object.entries(workByDay(sessions, Date.now()))) {
+    // Per shift: a night shift is judged as a whole, on the day it began.
+    for (const [date, work] of Object.entries(shiftsByDay(sessions, Date.now()))) {
       const issue = breakIssueText(checkBreaks(work))
       if (issue && date < today) out.set(date, issue)
     }
@@ -406,7 +408,7 @@ export function HistoryPage() {
   const shownWeeks = filtering
     ? weeks.map((w) => ({ ...w, days: w.days.filter((d) => daySessions(d.date).length > 0) })).filter((w) => w.days.length > 0)
     : weeks
-  const matchCount = filtering ? sessions.filter((x) => x.startTs >= startOfDay(first) && matches(x)).length : 0
+  const matchCount = filtering ? sessions.filter((x) => x.startTs >= startOfDay(first) && x.startTs < startOfDay(nextFirst) && matches(x)).length : 0
 
   const atMaxRef = useRef(atMax)
   atMaxRef.current = atMax

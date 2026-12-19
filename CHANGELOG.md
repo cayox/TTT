@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- With **Deduct missed breaks** on, a night shift is judged as one shift: 22:00 to 06:00 without a break loses 30 minutes, taken off the day it began. Before, it counted as 2 h and 6 h on two days, and nothing was deducted. Days that stay within their date count as before. Past months with such shifts are recalculated. The break flags in History and on the timesheet judge shifts the same way.
 - The balance no longer drops by today's whole target in the morning. Today counts once its target is met, the way flextime this month already did, and the balance on Today moves with the running timer. Stats, History's month and week totals and the timesheet agree with it; Stats and the timesheet say how much of today is still to go.
 
 - The database now refuses impossible sessions and days itself: a session that ends before it starts, a second running timer, a day off of an unknown kind or more than 24 hours a day. The upgrade repairs any such rows first (a second running session ends where the newer one began, an empty or backwards one becomes one second long), and saves a backup before it runs.

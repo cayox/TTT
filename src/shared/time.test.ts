@@ -15,8 +15,13 @@ import {
   runningBalance,
   weekdayIndex,
   weeklyTotals,
-  workedMinutesByDay
+  workByDay,
+  workedMinutesByDay,
+  shifts,
+  shiftsByDay,
+  deductionsByDay
 } from './time'
+import { breakDeduction, checkBreaks } from './breaks'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from './format'
 import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS, type DayOverride, type Session } from './types'
 
@@ -194,6 +199,84 @@ describe('running balance rule', () => {
     // Fetched after the target was met (+30 included), now at +45.
     expect(liveBalance(-30, 30, 45)).toBe(-15)
     expect(liveBalance(-60, -300, -200)).toBe(-60)
+  })
+})
+
+describe('break deduction per shift', () => {
+  const night = sess(t(2026, 9, 14, 22), t(2026, 9, 15, 6))
+  it('judges a run past midnight as one shift on the day it began', () => {
+    expect(shifts([night], 0)).toEqual([{ date: '2026-09-14', work: [{ a: night.startTs, b: night.endTs }] }])
+    expect(checkBreaks(shiftsByDay([night], 0)['2026-09-14']).missingMin).toBe(30)
+    expect(shiftsByDay([night], 0)['2026-09-15']).toBeUndefined()
+  })
+  it('keeps a break after midnight inside the shift', () => {
+    const list = [sess(t(2026, 9, 14, 22), t(2026, 9, 15, 2), 1), sess(t(2026, 9, 15, 2, 30), t(2026, 9, 15, 6), 2)]
+    const sh = shifts(list, 0)
+    expect(sh).toHaveLength(1)
+    expect(checkBreaks(sh[0].work)).toMatchObject({ workedMin: 450, breakMin: 30, missingMin: 0 })
+    expect(workedMinutesByDay(list, 0, { deductBreaks: true })).toEqual({ '2026-09-14': 120, '2026-09-15': 330 })
+  })
+  it('starts a new shift after a long gap or on a new day', () => {
+    const list = [
+      sess(t(2026, 9, 14, 22), t(2026, 9, 15, 1), 1),
+      sess(t(2026, 9, 15, 9), t(2026, 9, 15, 17), 2),
+      sess(t(2026, 9, 15, 18), t(2026, 9, 15, 19), 3)
+    ]
+    expect(shifts(list, 0).map((x) => [x.date, x.work.length])).toEqual([
+      ['2026-09-14', 1],
+      ['2026-09-15', 2]
+    ])
+    // A day ending 23:50 and a session at 00:20: 30 min apart, before midnight was crossed.
+    const two = [sess(t(2026, 9, 14, 16), t(2026, 9, 14, 23, 50), 1), sess(t(2026, 9, 15, 0, 20), t(2026, 9, 15, 1), 2)]
+    expect(shifts(two, 0).map((x) => x.date)).toEqual(['2026-09-14', '2026-09-15'])
+    // …but 10 min apart is continuous.
+    const cont = [sess(t(2026, 9, 14, 16), t(2026, 9, 14, 23, 55), 1), sess(t(2026, 9, 15, 0, 5), t(2026, 9, 15, 1), 2)]
+    expect(shifts(cont, 0).map((x) => x.date)).toEqual(['2026-09-14'])
+  })
+  it('keeps the minutes per calendar day and takes a missed break off the start day first', () => {
+    expect(workedMinutesByDay([night], 0)).toEqual({ '2026-09-14': 120, '2026-09-15': 360 })
+    // 8 h without a break: 30 min off, all from the 14th (which had 2 h). Per calendar day it was 2 h + 6 h: nothing.
+    expect(workedMinutesByDay([night], 0, { deductBreaks: true })).toEqual({ '2026-09-14': 90, '2026-09-15': 360 })
+    // 23:50–07:00 (7:10): the 14th has only 10 min, so the other 20 come off the 15th.
+    const late = sess(t(2026, 9, 14, 23, 50), t(2026, 9, 15, 7))
+    expect(workedMinutesByDay([late], 0, { deductBreaks: true })).toEqual({ '2026-09-14': 0, '2026-09-15': 400 })
+    expect(deductionsByDay([late], 0, { '2026-09-14': 10, '2026-09-15': 420 })).toEqual({ '2026-09-14': 10, '2026-09-15': 20 })
+    // A 10 h night (20:00–06:00) needs 45 min: never below the 9 h threshold, so 45.
+    const long = sess(t(2026, 9, 14, 20), t(2026, 9, 15, 6))
+    expect(workedMinutesByDay([long], 0, { deductBreaks: true })).toEqual({ '2026-09-14': 240 - 45, '2026-09-15': 360 })
+  })
+  it('judges a night shift across the change from summer time by its real length', () => {
+    // 22:00 to 06:00 local around 25 October 2026: 9 h where the clocks go back (Europe/Berlin), 8 h in UTC.
+    const dst = sess(t(2026, 10, 24, 22), t(2026, 10, 25, 6))
+    const total = (dst.endTs! - dst.startTs) / 60000
+    expect(workedMinutesByDay([dst], 0, { deductBreaks: true })).toEqual({ '2026-10-24': 120 - 30, '2026-10-25': total - 120 })
+  })
+  it('counts a running night shift up to now', () => {
+    const run = sess(t(2026, 9, 14, 22), null)
+    expect(workedMinutesByDay([run], t(2026, 9, 15, 4, 10), { deductBreaks: true })).toEqual({ '2026-09-14': 110, '2026-09-15': 250 })
+  })
+  it('gives the same minutes as judging each calendar day for work that stays within its day', () => {
+    // The per-day rule this replaced, for comparison.
+    const perDay = (list: Session[]): Record<string, number> => {
+      const out: Record<string, number> = {}
+      for (const [k, work] of Object.entries(workByDay(list, 0))) {
+        const c = checkBreaks(work)
+        out[k] = Math.round(c.workedMin - breakDeduction(c.workedMin, c.breakMin))
+      }
+      return out
+    }
+    // A week of ordinary days with and without breaks, overlaps and a long day; 8–17, 7–19, short days.
+    const days = [14, 15, 16, 17, 18, 21, 22]
+    const list: Session[] = []
+    let id = 1
+    for (const [i, d] of days.entries()) {
+      if (i % 3 === 0) list.push(sess(t(2026, 9, d, 8), t(2026, 9, d, 17), id++))
+      if (i % 3 === 1) list.push(sess(t(2026, 9, d, 7), t(2026, 9, d, 12), id++), sess(t(2026, 9, d, 12, 10), t(2026, 9, d, 19), id++))
+      if (i % 3 === 2) list.push(sess(t(2026, 9, d, 9), t(2026, 9, d, 13), id++), sess(t(2026, 9, d, 12), t(2026, 9, d, 16, 20), id++))
+    }
+    list.push(sess(t(2026, 9, 23, 6), t(2026, 9, 23, 23, 40), id++), sess(t(2026, 9, 24, 0, 30), t(2026, 9, 24, 9), id))
+    expect(workedMinutesByDay(list, 0, { deductBreaks: true })).toEqual(perDay(list))
+    expect(Object.values(workedMinutesByDay(list, 0, { deductBreaks: true }))).toEqual([510, 665, 410, 510, 665, 410, 510, 1015, 480])
   })
 })
 

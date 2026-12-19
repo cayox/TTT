@@ -1,6 +1,6 @@
 import type { DayOverride, Schedule, Session, Settings } from './types'
 import { exclusiveParts, union, type Interval } from './intervals'
-import { breakDeduction, checkBreaks } from './breaks'
+import { BREAK_MIN_CHUNK, breakDeduction, checkBreaks } from './breaks'
 
 /** What decides how a day's time counts. */
 export type CountSettings = Pick<Settings, 'creditKinds'> & { deductBreaks?: boolean }
@@ -106,16 +106,87 @@ export function workByDay(sessions: Session[], now: number): Record<string, Inte
   return out
 }
 
+/** A gap this long or longer ends a shift that already ran past midnight. */
+export const SHIFT_GAP_MIN = 3 * 60
+
+/** One stretch of work judged as a whole by the break rules, attributed to the day it started. */
+export interface Shift {
+  /** Local 'YYYY-MM-DD' the shift started on. */
+  date: string
+  /** Union of its work, not clipped at midnight. */
+  work: Interval[]
+}
+
 /**
- * Minutes worked per local date (rounded to whole minutes per day). Overlaps count once; with
- * deductBreaks a missed legal break is taken off (see breakDeduction).
+ * Work grouped into shifts for the break rules (ArbZG §3/§4). Everything starting on one calendar
+ * day is that day's shift. Work running on past midnight stays in the shift it started in: work
+ * after midnight joins when it follows with a gap shorter than a break (BREAK_MIN_CHUNK, so it is
+ * continuous), or, once the shift has crossed midnight, while the gaps stay under SHIFT_GAP_MIN.
+ * So a night shift 22:00–06:00 is judged as one 8 h shift on the day it began. Work that stays
+ * within its day is grouped exactly by calendar day. `spans` are sessions or any start/end pairs.
+ */
+export function shifts(spans: { startTs: number; endTs: number | null }[], now: number): Shift[] {
+  const u = union(spans.map((s) => ({ a: s.startTs, b: s.endTs ?? now })).filter((x) => x.b > x.a))
+  const out: Shift[] = []
+  for (const x of u) {
+    const cur = out[out.length - 1]
+    if (cur) {
+      const end = cur.work[cur.work.length - 1].b
+      const gap = (x.a - end) / 60000
+      const crossed = end > startOfDay(addDays(cur.date, 1))
+      if (dateKey(x.a) === cur.date || gap < BREAK_MIN_CHUNK || (crossed && gap < SHIFT_GAP_MIN)) {
+        cur.work.push({ a: x.a, b: x.b })
+        continue
+      }
+    }
+    out.push({ date: dateKey(x.a), work: [{ a: x.a, b: x.b }] })
+  }
+  return out
+}
+
+/** Each shift's work by the day it started (see shifts): what the break rules look at. */
+export function shiftsByDay(spans: { startTs: number; endTs: number | null }[], now: number): Record<string, Interval[]> {
+  const out: Record<string, Interval[]> = {}
+  for (const sh of shifts(spans, now)) out[sh.date] = sh.work
+  return out
+}
+
+/**
+ * Missed legal breaks to take off, per local date (exact minutes). Judged per shift (see shifts)
+ * and taken off the day the shift started; whatever that day is too short for comes off the next
+ * days of the shift. `perDay` is the time worked per day (minutes, exact) it is taken from. For
+ * work that stays within its day this is breakDeduction of that day's work.
+ */
+export function deductionsByDay(spans: { startTs: number; endTs: number | null }[], now: number, perDay: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const sh of shifts(spans, now)) {
+    const c = checkBreaks(sh.work)
+    let left = breakDeduction(c.workedMin, c.breakMin)
+    for (let d = sh.date; left > 0 && perDay[d] !== undefined; d = addDays(d, 1)) {
+      const take = Math.min(left, perDay[d] - (out[d] ?? 0))
+      if (take > 0) ((out[d] = (out[d] ?? 0) + take), (left -= take))
+    }
+  }
+  return out
+}
+
+/** Exact minutes worked per local date, split at midnight, overlaps once. */
+export function rawMinutesByDay(sessions: Session[], now: number): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [k, work] of Object.entries(workByDay(sessions, now))) out[k] = work.reduce((a, x) => a + (x.b - x.a), 0) / 60000
+  return out
+}
+
+/**
+ * Minutes worked per local date (rounded to whole minutes per day), split at midnight. Overlaps
+ * count once; with deductBreaks a missed legal break is taken off, judged per shift (see
+ * deductionsByDay), so a night shift past midnight is judged as a whole.
  */
 export function workedMinutesByDay(sessions: Session[], now: number, opts?: { deductBreaks?: boolean }): Record<string, number> {
+  const raw = rawMinutesByDay(sessions, now)
+  const ded = opts?.deductBreaks ? deductionsByDay(sessions, now, raw) : {}
   const out: Record<string, number> = {}
-  for (const [k, work] of Object.entries(workByDay(sessions, now))) {
-    const c = checkBreaks(work)
-    out[k] = Math.round(c.workedMin - (opts?.deductBreaks ? breakDeduction(c.workedMin, c.breakMin) : 0))
-  }
+  for (const [k, v] of Object.entries(raw)) out[k] = Math.round(v - (ded[k] ?? 0))
   return out
 }
 

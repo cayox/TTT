@@ -33,7 +33,8 @@ export function createExporter(
     const input = {
       year,
       month,
-      sessions: r.sessions.list(startOfDay(addDays(first, -1)), startOfDay(next)),
+      // A week either side: shifts across the month's edges are judged whole (see buildMonthReport).
+      sessions: r.sessions.list(startOfDay(addDays(first, -7)), startOfDay(addDays(next, 7))),
       targets: all.targets,
       overrides: r.overrides.list(first, addDays(next, -1)),
       settings,

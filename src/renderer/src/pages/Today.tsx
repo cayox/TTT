@@ -12,6 +12,8 @@ import type { DayOverride, Session, Settings } from '../../../shared/types'
 import {
   addDays,
   dateKey,
+  deductionsByDay,
+  rawMinutesByDay,
   liveBalance,
   rangeStats,
   splitSessionsByDay,
@@ -25,7 +27,7 @@ import { formatClock, formatDelta, formatDuration, formatDurationLong } from '..
 import { flexNow, projectsWithoutHours, type MonthHours } from '../../../shared/hours'
 import { nextSlot } from '../../../shared/slots'
 import { unionLength } from '../../../shared/intervals'
-import { breakDeduction, checkBreaks, requiredBreak } from '../../../shared/breaks'
+import { checkBreaks, requiredBreak } from '../../../shared/breaks'
 import { breakIssueText } from '../../../shared/report'
 import { openDayInHistory, openSettings } from '../lib/nav'
 import { resolveDefault } from '../lib/tracker'
@@ -135,7 +137,8 @@ export function TodayPage() {
     const workedMs = unionLength(work)
     const workedMin = workedMs / 60000
     const breaks = checkBreaks(work)
-    const deducted = data.settings.deductBreaks ? breakDeduction(breaks.workedMin, breaks.breakMin) : 0
+    // Judged per shift like the balance: a night shift that began yesterday has its break taken off there.
+    const deducted = data.settings.deductBreaks ? (deductionsByDay(sessions, now, rawMinutesByDay(sessions, now))[today] ?? 0) : 0
     const ov = data.overrides.find((o) => o.date === today)
     const target = (d: string): DayTarget => data.targets[d] ?? { expectedMin: 0, credited: false }
     const { expectedMin, credited } = target(today)
