@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { DurationField, Segmented, Toggle } from '../../components/ui'
 import { WeekEditor } from '../../components/WeekEditor'
+import { HolidayRegionPicker } from '../../components/Holidays'
 import { useTracker } from '../../lib/tracker'
 import { monthLabel } from '../../lib/dates'
 import { TIME_STEPS } from '../../../../shared/types'
@@ -109,6 +110,15 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
               <Toggle key={c.kind} checked={settings.creditKinds.includes(c.kind)} onChange={(v) => toggleCredit(c.kind, v)} label={c.label} />
             ))}
           </div>
+        </div>
+        <div className="px-4 py-3.5">
+          <div className="text-[13px] font-medium">Public holidays</div>
+          <p className="mt-0.5 mb-3 max-w-[56ch] text-xs text-muted">
+            {settings.holidayRegion
+              ? 'These days count like days you mark as a holiday, and automatic tracking does not start on them. To work one as a normal day, mark it as Custom with your usual hours in History.'
+              : 'Off: only the days you mark in History count as holidays. Pick your state to have its public holidays count on their own.'}
+          </p>
+          <HolidayRegionPicker value={settings.holidayRegion} onChange={(v) => patch({ holidayRegion: v })} />
         </div>
       </Section>
 

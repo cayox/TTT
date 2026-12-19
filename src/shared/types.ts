@@ -1,3 +1,4 @@
+import type { HolidayRegion } from './holidays'
 import type { ChangelogGroup } from './changelog'
 import type { TrackRounding } from './slots'
 
@@ -157,6 +158,11 @@ export interface Settings {
   exportRounding: ExportRounding
   /** CSV exports: 'comma' (comma between fields, decimal point) or 'semicolon' (semicolon and decimal comma, for Excel set to German). */
   csvFormat: CsvFormat
+  /**
+   * German state whose public holidays count as days off (like a day marked 'holiday'); null = none,
+   * so only the days you mark count. A day you marked yourself always wins over a public holiday.
+   */
+  holidayRegion: HolidayRegion | null
   /** Start or pause from anywhere; an Electron accelerator, '' = off. */
   globalShortcut: string
 }
@@ -221,6 +227,7 @@ export const DEFAULT_SETTINGS: Settings = {
   exportRoundMin: 0,
   exportRounding: 'nearest',
   csvFormat: 'comma',
+  holidayRegion: null,
   globalShortcut: ''
 }
 

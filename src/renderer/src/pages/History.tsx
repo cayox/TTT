@@ -1,3 +1,4 @@
+import { holidayChecker, holidaysBetween, withHolidays } from '../../../shared/holidays'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { CalendarPlus, CaretDown, CaretLeft, CaretRight, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
@@ -93,7 +94,8 @@ function DayRow({
   overlaps,
   breakIssue,
   rest,
-  future
+  future,
+  holiday
 }: {
   stat: DayStat
   sessions: Session[]
@@ -110,13 +112,15 @@ function DayRow({
   future: boolean
   /** Rest-period and Sunday or holiday flags. */
   rest: RestFlags
+  /** Name of the public holiday on this day (settings.holidayRegion), if any. */
+  holiday?: string
 }) {
   const hasOverlap = sessions.some((s) => overlaps.has(s.id))
   const { projectById } = useTracker()
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const act = useSessionActions(refetch)
   const toast = useToast()
-  const quiet = future ? !override : stat.expectedMin === 0 && stat.workedMin === 0 && !override
+  const quiet = future ? !override && !holiday : stat.expectedMin === 0 && stat.workedMin === 0 && !override && !holiday
   const actual = stat.credited ? Math.max(0, stat.workedMin) : stat.workedMin
   const run = async (fn: () => Promise<unknown>, fail: string): Promise<boolean> => {
     try {
@@ -179,6 +183,11 @@ function DayRow({
             title={`Work on a ${rest.restDay === 'sunday' ? 'Sunday' : 'public holiday'}. The German Working Hours Act (ArbZG §9) allows it only in exceptions, with a day off in lieu (§11).`}
           >
             <Badge tone="under">{rest.restDay === 'sunday' ? 'Sunday work' : 'Holiday work'}</Badge>
+          </span>
+        )}
+        {holiday && !override && (
+          <span title="Public holiday. Mark the day as Custom with your usual hours to work it as a normal day.">
+            <Badge tone="accent">{holiday}</Badge>
           </span>
         )}
         {override && (
@@ -344,7 +353,7 @@ export function HistoryPage() {
   const today = dateKey(Date.now())
   const { days, weeks, monthWorked, monthExpected, monthDelta } = useMemo(() => {
     // Days ahead are listed once marked or opened; they never count toward the totals.
-    const marked = new Set(overrides.map((o) => o.date))
+    const marked = new Set([...overrides.map((o) => o.date), ...holidaysBetween(settings.holidayRegion, first, last).keys()])
     const days = monthDays(first, last, today, workedMinutesByDay(sessions, Date.now(), settings), targets, (d) => marked.has(d) || d === openDate)
     const counted = pastDays(days, today)
     return {
@@ -370,6 +379,12 @@ export function HistoryPage() {
     })
   }, [])
   const ovMap = new Map(overrides.map((o) => [o.date, o]))
+  // Public holidays of settings.holidayRegion: shown in the calendar and on their day, unless you marked the day yourself.
+  const holidays = useMemo(() => holidaysBetween(settings.holidayRegion, first, last), [settings.holidayRegion, first, last])
+  const gridMap = useMemo(
+    () => new Map(withHolidays(overrides, settings.holidayRegion, first, last).map((o) => [o.date, o])),
+    [overrides, settings.holidayRegion, first, last]
+  )
   const overlaps = useMemo(() => overlappingIds(sessions, Date.now()), [sessions])
   const breakIssues = useMemo(() => {
     const out = new Map<string, string>()
@@ -387,9 +402,10 @@ export function HistoryPage() {
     if (!settings.breakRules) return out
     const now = Date.now()
     for (const v of restViolations(sessions, MIN_REST_MIN, now)) out.set(v.date, { restMin: v.restMin })
-    for (const x of sundayWorkDays(sessions, undefined, now)) out.set(x.date, { ...out.get(x.date), restDay: x.kind })
+    const isHoliday = holidayChecker(settings.holidayRegion)
+    for (const x of sundayWorkDays(sessions, isHoliday, now)) out.set(x.date, { ...out.get(x.date), restDay: x.kind })
     return out
-  }, [sessions, settings.breakRules])
+  }, [sessions, settings.breakRules, settings.holidayRegion])
 
   // Search notes and filter by project: only matching sessions and their days are shown, expanded.
   const q = query.trim().toLowerCase()
@@ -524,7 +540,7 @@ export function HistoryPage() {
               </>
             )}
           </div>
-          <MonthGrid y={ym.y} m={ym.m} days={days} today={today} weekStart={settings.weekStart} overrides={ovMap} selected={openDate} onSelect={openDay} />
+          <MonthGrid y={ym.y} m={ym.m} days={days} today={today} weekStart={settings.weekStart} overrides={gridMap} selected={openDate} onSelect={openDay} />
           <Card padded={false} className="overflow-clip">
             {weeks.length === 0 ? (
               <div className="grid place-items-center gap-2 px-6 py-10 text-center">
@@ -558,6 +574,7 @@ export function HistoryPage() {
                     key={s.date}
                     stat={s}
                     override={ovMap.get(s.date)}
+                    holiday={holidays.get(s.date)}
                     schedule={schedule}
                     sessions={daySessions(s.date)}
                     overlaps={overlaps}

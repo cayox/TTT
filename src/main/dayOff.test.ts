@@ -21,4 +21,8 @@ describe('isDayOff', () => {
     expect(off('2026-12-25')).toBe(true)
     expect(off('2026-11-08')).toBe(false) // a Sunday
   })
+  it('lets a marker of your own win over a public holiday', () => {
+    const off = isDayOff({ overrides: repo([{ date: '2026-12-25', kind: 'custom', expectedMinutes: 480 }]), isHoliday: (d) => d === '2026-12-25' })
+    expect(off('2026-12-25')).toBe(false)
+  })
 })

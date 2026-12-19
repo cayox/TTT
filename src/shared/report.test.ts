@@ -5,6 +5,7 @@ import { formatDelta, formatDuration } from './format'
 import { workedMinutesByDay } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
 import { makeTargets } from './time'
+import { holidayChecker } from './holidays'
 
 const t = (d: number, h: number, mi = 0): number => new Date(2026, 8, d, h, mi).getTime() // September 2026
 const s = (id: number, a: number, b: number | null, projectId: number | null = 1, note = ''): Session => ({
@@ -368,5 +369,30 @@ describe('CSV styles', () => {
     expect(total.slice(0, 1)).toEqual(['Total'])
     expect(Number(total[8])).toBe(r.deltaMin)
     expect(reportDailyCsv(r, csvStyle('semicolon')).split('\r\n')[1]).toBe('2026-09-01;Tue;;09:00;17:30;0;510;480;30;8,50')
+  })
+})
+
+describe('work on a public holiday', () => {
+  it('is flagged with the region’s holidays and the break rules on', () => {
+    const jan = (d: number, h: number): number => new Date(2026, 0, d, h).getTime()
+    const make = (isHoliday?: (d: string) => boolean) =>
+      buildMonthReport({
+        year: 2026,
+        month: 0,
+        sessions: [s(1, jan(6, 9), jan(6, 13))],
+        targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+        overrides: [],
+        schedule,
+        settings: { ...DEFAULT_SETTINGS, breakRules: true },
+        projects,
+        balanceAtEnd: 0,
+        now: jan(31, 23),
+        isHoliday
+      })
+    expect(make().restDayWork).toBe(0)
+    const r = make(holidayChecker('BW'))
+    expect(r.restDayWork).toBe(1)
+    expect(r.days[5].restDayWork).toBe('holiday')
+    expect(make(holidayChecker('HH')).restDayWork).toBe(0)
   })
 })

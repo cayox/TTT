@@ -13,6 +13,7 @@ import { createExporter } from './index'
 import { openDb } from '../db'
 import { createRepos } from '../db/repos'
 import { makeTargets } from '@shared/time'
+import { createTargets } from '../targets'
 
 const at = (d: number, h: number, m = 0): number => new Date(2026, 8, d, h, m).getTime() // September 2026
 
@@ -117,5 +118,23 @@ describe('timesheet rounded in the employer’s favour', () => {
     expect(total[0]).toBe('Total')
     // The difference column adds up to "This month" on the sheet.
     expect(Number(total[8])).toBe(rows.slice(1, -1).reduce((a, l) => a + Number(l.split(';')[8]), 0))
+  })
+})
+
+describe('timesheet with public holidays', () => {
+  it('shows and credits the region’s holidays like marked ones', () => {
+    const r = createRepos(openDb(':memory:'))
+    const jan = (d: number, h: number): number => new Date(2026, 0, d, h).getTime()
+    // Monday 5 and Wednesday 7 January; Tuesday 6 is Heilige Drei Könige in Baden-Württemberg.
+    r.sessions.add({ startTs: jan(5, 9), endTs: jan(5, 17), source: 'manual' })
+    r.sessions.add({ startTs: jan(7, 9), endTs: jan(7, 17), source: 'manual' })
+    const exporter = createExporter(r, createTargets(r).statsInput)
+    const before = exporter.dailyCsvText(2026, 0).split('\r\n')
+    expect(before[6]).toBe('2026-01-06,Tue,,,,0,0,480,-480,0.00')
+    r.settings.set({ holidayRegion: 'BW' })
+    const rows = exporter.dailyCsvText(2026, 0).split('\r\n')
+    expect(rows[1]).toBe('2026-01-01,Thu,Holiday,,,0,480,480,0,8.00')
+    expect(rows[6]).toBe('2026-01-06,Tue,Holiday,,,0,480,480,0,8.00')
+    expect(exporter.copyText(2026, 0)).toContain('Tue 06  Holiday')
   })
 })

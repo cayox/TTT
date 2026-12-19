@@ -85,6 +85,7 @@ function fill(r: Repos): void {
     trackRounding: 'nearest',
     exportRounding: 'employer',
     csvFormat: 'semicolon',
+    holidayRegion: 'BY-AUGSBURG',
     projectHours: {
       '1': [
         { from: null, min: 9600 },

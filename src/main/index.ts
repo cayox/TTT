@@ -11,26 +11,14 @@ import { registerIpc } from './ipc'
 import { createRepos } from './db/repos'
 import { integrity, listBackups } from './db/backup'
 import { latestGoodBackup, restoreFile } from './db/restore'
-import {
-  rangeStats,
-  totalBalance,
-  dateKey,
-  startOfDay,
-  projectTotals,
-  addDays,
-  makeTargets,
-  workByDay,
-  workedMinutesByDay,
-  type DayTarget,
-  type Targets
-} from '@shared/time'
+import { rangeStats, totalBalance, dateKey, startOfDay, projectTotals, addDays, workByDay, workedMinutesByDay, type DayTarget } from '@shared/time'
 import { unionLength } from '@shared/intervals'
 import { createWifiWatcher } from './wifi/watcher'
 import { isDayOff } from './dayOff'
 import { getCurrentNetwork } from './wifi/ssid'
 import { locate, locationStatus, openLocationSettings, recentFix, registerHelper, requestLocation } from './wifi/location'
 import { createExporter } from './export'
-import { monthHours, monthOf, monthTotals, monthlyHoursFor, projectHoursIn } from '@shared/hours'
+import { monthHours, monthOf, monthTotals, projectHoursIn } from '@shared/hours'
 import { parseChangelog } from '@shared/changelog'
 import { createUpdater } from './update'
 import { REPO } from './update/releases'
@@ -43,14 +31,16 @@ import { createAwayWatcher, type AwayChoice } from './away'
 import { dueReminders, restReminder } from './coach'
 import { suggestProject } from '@shared/suggest'
 import { missingDays } from '@shared/missing'
+import { holidayChecker } from '@shared/holidays'
 import { roundToStep } from '@shared/slots'
 import { parseTttUrl } from './url'
 import { guardStartup, launchedHidden } from './startup'
 import { createMainWindow } from './window'
+import { createTargets } from './targets'
 import { setAppMenu } from './menu'
 import { cleanPatch } from '@shared/settings'
 import { formatClock, formatDuration, formatDurationLong } from '@shared/format'
-import type { DayOverride, Session, UpdateState } from '@shared/types'
+import type { Session, UpdateState } from '@shared/types'
 import type { ChangelogEntry } from '@shared/changelog'
 
 // Native crashes (main, renderer, GPU) leave a minidump under ~/Library/Application Support/TTT/Crashpad; nothing is sent anywhere.
@@ -214,24 +204,7 @@ async function start(): Promise<void> {
   const startTime = (ts: number = Date.now()): number => Math.max(rounded(ts), r.sessions.lastEnd() ?? -Infinity)
   const stopTime = (ts: number = Date.now()): number => rounded(ts)
 
-  /** Daily targets from the monthly hours of the active projects. `overrides` must cover whole months. */
-  const targetsWith = (overrides: DayOverride[]): Targets => {
-    const settings = r.settings.get()
-    // Archived projects count too: their hours end with a change to 0 when they are archived.
-    const ids = r.projects.list().map((p) => p.id)
-    // null for a month before any monthly hours begin: there the weekly schedule is the target.
-    const monthlyMin = monthlyHoursFor(settings.projectHours, ids)
-    return makeTargets({ schedule: r.schedule.get(), overrides, settings, monthlyMin })
-  }
-  /** Targets for dates from..to, with the overrides of every month they touch. */
-  const targetsFor = (from: string, to: string): Targets => targetsWith(r.overrides.list(`${from.slice(0, 7)}-01`, `${to.slice(0, 7)}-31`))
-  const statsInput = () => {
-    const first = r.sessions.firstStart()
-    // From the start of a month, so every month's target sees all its days off.
-    const from = `${dateKey(Math.min(first ?? Date.now(), Date.now() - 400 * 864e5)).slice(0, 7)}-01`
-    const overrides = r.overrides.list(from, '9999-12-31')
-    return { first, overrides, targets: targetsWith(overrides), sessions: r.sessions.list(0, Date.now() + 864e5) }
-  }
+  const { daysOff, targetsFor, statsInput } = createTargets(r)
   const meta = {
     get: (k: string): number | null => {
       const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(k) as { value: string } | undefined
@@ -256,7 +229,7 @@ async function start(): Promise<void> {
     },
     // Kept in meta like the planned stop, so a restart at the office does not start tracking again.
     // Marked as vacation, sick or a holiday: being at work does not start tracking.
-    isDayOff: isDayOff({ overrides: r.overrides }),
+    isDayOff: isDayOff({ overrides: r.overrides, isHoliday: (d) => holidayChecker(r.settings.get().holidayRegion)(d) }),
     loadHold: () => meta.get('wifiHold'),
     saveHold: (since) => (since === null ? meta.del('wifiHold') : meta.set('wifiHold', since)),
     lastAlive: () => meta.get('heartbeat'),
@@ -847,7 +820,7 @@ async function start(): Promise<void> {
           today,
           worked: workedMinutesByDay(sessions, now),
           schedule: r.schedule.get(),
-          overrides: r.overrides.list(from, today),
+          overrides: daysOff(from, today),
           settings: r.settings.get()
         })
       }

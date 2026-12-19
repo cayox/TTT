@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Repos } from '../db/repos'
 import { addDays, dateKey, startOfDay, totalBalance, type Targets } from '@shared/time'
 import { buildMonthReport, whatsappText, type MonthReport } from '@shared/report'
+import { holidayChecker, withHolidays } from '@shared/holidays'
 import { csvStyle, reportCsv, reportDailyCsv, reportIcs } from '@shared/data'
 import { timesheetHtml } from './timesheet'
 
@@ -36,7 +37,9 @@ export function createExporter(
       // A week either side: shifts across the month's edges are judged whole (see buildMonthReport).
       sessions: r.sessions.list(startOfDay(addDays(first, -7)), startOfDay(addDays(next, 7))),
       targets: all.targets,
-      overrides: r.overrides.list(first, addDays(next, -1)),
+      // Public holidays (settings.holidayRegion) show and count like days marked as holidays.
+      overrides: withHolidays(r.overrides.list(first, addDays(next, -1)), settings.holidayRegion, first, addDays(next, -1)),
+      isHoliday: holidayChecker(settings.holidayRegion),
       schedule: r.schedule.get(),
       settings,
       projects: r.projects.list(),

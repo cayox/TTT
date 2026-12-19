@@ -1,3 +1,4 @@
+import { isHolidayRegion } from './holidays'
 import { normalizeChanges, type HoursChange } from './hours'
 import { TRACK_ROUNDINGS, type TrackRounding } from './slots'
 import {
@@ -95,6 +96,7 @@ const CHECK: { [K in Key]: (v: unknown) => Settings[K] | undefined } = {
   exportRoundMin: (v) => ((EXPORT_ROUNDING as readonly unknown[]).includes(v) ? (v as number) : undefined),
   exportRounding: (v) => ((EXPORT_ROUNDING_MODES as readonly unknown[]).includes(v) ? (v as Settings['exportRounding']) : undefined),
   csvFormat: (v) => ((CSV_FORMATS as readonly unknown[]).includes(v) ? (v as Settings['csvFormat']) : undefined),
+  holidayRegion: (v) => (v === null || isHolidayRegion(v) ? v : undefined),
   globalShortcut: (v) => (typeof v === 'string' && GLOBAL_SHORTCUTS.some((s) => s.value === v) ? v : undefined)
 }
 

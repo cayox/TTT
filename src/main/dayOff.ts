@@ -18,6 +18,7 @@ export const isDayOff =
   (d: DayOffDeps) =>
   (date: string): boolean => {
     const ov = d.overrides.list(date, date)[0]
-    if (ov && OFF_KINDS.has(ov.kind)) return true
+    // A marker of your own wins: a public holiday marked 'custom' is a workday.
+    if (ov) return OFF_KINDS.has(ov.kind)
     return d.isHoliday?.(date) ?? false
   }

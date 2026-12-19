@@ -1,3 +1,4 @@
+import { withHolidays } from '../../../shared/holidays'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CalendarX, Hourglass, House, Pause, PencilSimple, Play, Plus, Trash } from '@phosphor-icons/react'
 import { Badge, Button, IconButton, Page, ProgressRing, ProjectDot, ProjectSelect, Stat, TimeField, cx, projectColor } from '../components/ui'
@@ -61,7 +62,18 @@ async function load(): Promise<Data> {
     window.api['stats:month'](),
     window.api['stats:missing']().catch(() => [] as string[])
   ])
-  return { current, sessions, targets, overrides, settings, balance, month, missing, fetchedAt: now }
+  // Public holidays (settings.holidayRegion) show like days marked as holidays.
+  return {
+    current,
+    sessions,
+    targets,
+    overrides: withHolidays(overrides, settings.holidayRegion, from, today),
+    settings,
+    balance,
+    month,
+    missing,
+    fetchedAt: now
+  }
 }
 
 export function TodayPage() {
