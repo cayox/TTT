@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DbOpenError, SCHEMA_VERSION, openDb, openUnmigrated, upgradeDb } from './index'
-import { integrity } from './backup'
+import { integrity, isCorruption } from './backup'
+import type { DB } from './index'
 import { migrations } from './migrations'
 
 let dir: string
@@ -50,12 +51,17 @@ describe('openDb', () => {
     // The handle was closed: nothing left over, and the file can be opened again.
     expect(readdirSync(dir).sort()).toEqual(['ttt.db'])
   })
-  it('reports a file that is not a database as unreadable', () => {
+  it('reports a file that is not a database as damaged', () => {
     const file = join(dir, 'ttt.db')
     writeFileSync(file, 'this is not a database, just some text '.repeat(40))
     const e = failure(() => openDb(file))
-    expect(e.kind).toBe('unreadable')
+    expect(e.kind).toBe('damaged')
     expect(e.message).toMatch(/cannot be read/)
+  })
+  it('reports a file that cannot be opened as unreadable, not damaged', () => {
+    // A directory in place of the file: SQLite cannot open it (SQLITE_CANTOPEN), like a missing permission.
+    const e = failure(() => openDb(dir))
+    expect(e.kind).toBe('unreadable')
   })
   it('reports a failed migration and leaves the schema as it was', () => {
     const file = join(dir, 'ttt.db')
@@ -96,5 +102,36 @@ describe('openUnmigrated', () => {
     upgradeDb(db, file)
     expect(db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
     db.close()
+  })
+})
+
+describe('integrity', () => {
+  const fake = (pragma: () => unknown): DB => ({ pragma }) as unknown as DB
+  const sqliteError = (code: string, message: string): Error => Object.assign(new Error(message), { code })
+  it('calls problems the check finds damage', () => {
+    const h = integrity(fake(() => [{ quick_check: '*** in database main ***' }, { quick_check: 'Page 5: btreeInitPage() returns error code 11' }]))
+    expect(h).toMatchObject({ ok: false, damaged: true })
+  })
+  it('does not call a check that could not run damage', () => {
+    for (const code of ['SQLITE_IOERR', 'SQLITE_BUSY', 'SQLITE_CANTOPEN', 'SQLITE_READONLY'])
+      expect(
+        integrity(
+          fake(() => {
+            throw sqliteError(code, 'disk I/O error')
+          })
+        )
+      ).toMatchObject({ ok: false, damaged: false, detail: 'disk I/O error' })
+  })
+  it('calls corruption reported by SQLite damage', () => {
+    expect(
+      integrity(
+        fake(() => {
+          throw sqliteError('SQLITE_CORRUPT', 'database disk image is malformed')
+        })
+      ).damaged
+    ).toBe(true)
+    expect(isCorruption(sqliteError('SQLITE_NOTADB', 'file is not a database'))).toBe(true)
+    expect(isCorruption(sqliteError('SQLITE_CORRUPT_INDEX', 'x'))).toBe(true)
+    expect(isCorruption(new Error('no code'))).toBe(false)
   })
 })

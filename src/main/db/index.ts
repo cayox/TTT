@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { BRANCH_V7, BRANCH_V7_TO_V6, migrations } from './migrations'
-import { backup } from './backup'
+import { backup, isCorruption } from './backup'
 
 export type DB = Database.Database
 
@@ -10,12 +10,14 @@ export const SCHEMA_VERSION = migrations.length
 /**
  * Why the database could not be opened, so the caller can tell the user what to do:
  * - newer: written by a newer TTT; this build does not know its schema and must not write to it
- * - unreadable: not a database, or the file cannot be opened at all
+ * - damaged: SQLite says the file is not a database or is corrupt; a backup may help
+ * - unreadable: the file cannot be opened or read for another reason (no permission, locked,
+ *   read-only, a disk error); the data may well be fine, so restoring a backup is no answer
  * - migration: the upgrade (or the safety copy before it) failed; the file is as it was
  */
 export class DbOpenError extends Error {
   constructor(
-    readonly kind: 'newer' | 'unreadable' | 'migration',
+    readonly kind: 'newer' | 'damaged' | 'unreadable' | 'migration',
     message: string,
     options?: { cause?: unknown }
   ) {
@@ -35,6 +37,7 @@ export function isBranchV7(db: DB): boolean {
 }
 
 const reason = (e: unknown): string => String((e as Error)?.message ?? e)
+const unreadable = (e: unknown, message: string): DbOpenError => new DbOpenError(isCorruption(e) ? 'damaged' : 'unreadable', message, { cause: e })
 const closeQuietly = (db: DB): void => {
   try {
     db.close()
@@ -45,14 +48,14 @@ const closeQuietly = (db: DB): void => {
 
 /**
  * Opens the database without changing its schema, so the caller can check it (see `integrity`)
- * before anything writes to it. Throws a DbOpenError ('unreadable' or 'newer'), with the handle closed.
+ * before anything writes to it. Throws a DbOpenError ('damaged', 'unreadable' or 'newer'), with the handle closed.
  */
 export function openUnmigrated(file: string): DB {
   let db: DB
   try {
     db = new Database(file)
   } catch (e) {
-    throw new DbOpenError('unreadable', `TTT cannot open its database file (${reason(e)}).`, { cause: e })
+    throw unreadable(e, `TTT cannot open its database file (${reason(e)}).`)
   }
   let version: number
   try {
@@ -60,7 +63,12 @@ export function openUnmigrated(file: string): DB {
     version = db.pragma('user_version', { simple: true }) as number
   } catch (e) {
     closeQuietly(db)
-    throw new DbOpenError('unreadable', `TTT's database file cannot be read (${reason(e)}). It may be damaged or not a TTT database.`, { cause: e })
+    throw unreadable(
+      e,
+      isCorruption(e)
+        ? `TTT's database file cannot be read (${reason(e)}). It may be damaged or not a TTT database.`
+        : `TTT's database file cannot be read (${reason(e)}). Nothing was changed.`
+    )
   }
   // That old branch's version 7 is turned back into 6 by upgradeDb; it is not from a newer TTT.
   if (version > SCHEMA_VERSION && !isBranchV7(db)) {
@@ -75,7 +83,7 @@ export function openUnmigrated(file: string): DB {
     db.pragma('foreign_keys = ON')
   } catch (e) {
     closeQuietly(db)
-    throw new DbOpenError('unreadable', `TTT's database file cannot be read (${reason(e)}).`, { cause: e })
+    throw unreadable(e, `TTT's database file cannot be read (${reason(e)}).`)
   }
   return db
 }

@@ -35,7 +35,8 @@ export function checkDbFile(file: string): { ok: boolean; detail: string } {
     const version = db.pragma('user_version', { simple: true }) as number
     // The old branch's version 7 is fine: it is turned back into version 6 when opened.
     if (version > SCHEMA_VERSION && !isBranchV7(db)) return { ok: false, detail: `it is from a newer version of TTT (database version ${version})` }
-    return integrity(db)
+    const { ok, detail } = integrity(db)
+    return { ok, detail }
   } catch (e) {
     return { ok: false, detail: String((e as Error)?.message ?? e) }
   } finally {

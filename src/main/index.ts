@@ -164,8 +164,9 @@ async function start(): Promise<void> {
   try {
     db = openUnmigrated(dbFile)
   } catch (e) {
-    // Not a database at all: offer the newest backup that works. Anything else is reported by the startup guard.
-    const latest = e instanceof DbOpenError && e.kind === 'unreadable' ? latestGoodBackup(backupDir) : null
+    // Damaged or not a database at all: offer the newest backup that works. Anything else (no
+    // permission, locked, a disk error) is reported by the startup guard: a backup would not help.
+    const latest = e instanceof DbOpenError && e.kind === 'damaged' ? latestGoodBackup(backupDir) : null
     if (!latest) throw e
     console.error('[db] cannot open the database:', e)
     const { response } = await dialog.showMessageBox({
@@ -173,7 +174,8 @@ async function start(): Promise<void> {
       message: "TTT's database cannot be read",
       detail: `${(e as Error).message}\n\nThe newest working backup is from ${new Date(latest.at).toLocaleString()}. The unreadable file is kept next to it.`,
       buttons: ['Restore backup', 'Quit'],
-      defaultId: 0,
+      // Enter must never replace the database; restoring takes a deliberate click.
+      defaultId: 1,
       cancelId: 1
     })
     if (response === 0) return restoreAndRelaunch(latest.path)
@@ -183,6 +185,8 @@ async function start(): Promise<void> {
 
   // A damaged database: offer the newest working backup before anything writes to it.
   const health = integrity(db)
+  // The check could not run (a disk error, a lock): that says nothing about the data, so no restore is offered.
+  if (!health.ok && !health.damaged) throw new Error(`TTT could not check its database (${health.detail}). Nothing was changed.`)
   if (!health.ok) {
     console.error('[db] integrity check failed:', health.detail)
     const latest = latestGoodBackup(backupDir)
@@ -191,7 +195,8 @@ async function start(): Promise<void> {
       message: "TTT's database looks damaged",
       detail: `SQLite reports: ${health.detail.slice(0, 300)}\n\n${latest ? `The newest working backup is from ${new Date(latest.at).toLocaleString()}. The damaged file is kept next to it.` : 'There is no working backup to restore.'}`,
       buttons: latest ? ['Restore backup', 'Continue anyway', 'Quit'] : ['Continue anyway', 'Quit'],
-      defaultId: 0,
+      // Enter quits and changes nothing: neither the restore nor writing to a damaged file happens by accident.
+      defaultId: latest ? 2 : 1,
       cancelId: latest ? 2 : 1
     })
     const choice = latest ? ['restore', 'continue', 'quit'][response] : ['continue', 'quit'][response]

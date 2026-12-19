@@ -103,13 +103,26 @@ export function dailyBackup(db: DB, dir: string, now = Date.now()): string | nul
   return backup(db, dir, 'daily', now)
 }
 
-/** 'ok' when SQLite finds nothing wrong, else its first complaints. */
-export function integrity(db: DB): { ok: boolean; detail: string } {
+/**
+ * Whether an error from SQLite means the file itself is damaged or not a database. Everything else
+ * (no permission, locked, read-only, a disk I/O error) says nothing about the data: restoring a
+ * backup over it would only swap a healthy database for an older one.
+ */
+export function isCorruption(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code
+  return typeof code === 'string' && (code === 'SQLITE_NOTADB' || code.startsWith('SQLITE_CORRUPT'))
+}
+
+/**
+ * 'ok' when SQLite finds nothing wrong, else its first complaints. damaged is true only when the
+ * check found problems (or SQLite reported corruption); a check that could not run is not ok, but not damaged either.
+ */
+export function integrity(db: DB): { ok: boolean; detail: string; damaged: boolean } {
   try {
     const rows = db.pragma('quick_check') as { quick_check: string }[]
     const detail = rows.map((r) => r.quick_check).join('; ')
-    return { ok: detail === 'ok', detail }
+    return { ok: detail === 'ok', detail, damaged: detail !== 'ok' }
   } catch (e) {
-    return { ok: false, detail: String((e as Error).message ?? e) }
+    return { ok: false, detail: String((e as Error).message ?? e), damaged: isCorruption(e) }
   }
 }

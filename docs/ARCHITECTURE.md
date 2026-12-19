@@ -75,7 +75,7 @@ A heartbeat is written to `meta` while a session runs. At the next launch, a ses
 
 Backups are SQLite snapshots (`VACUUM INTO`) in a `backups` folder next to the database: one a day, one before each schema upgrade, before an import and before a restore, and on demand. Each kind is pruned separately (two weeks of daily ones, a fixed number of the others), so routine backups never push out the copy made before an upgrade.
 
-At startup the database is opened, its schema version checked, and SQLite's `quick_check` run before anything writes to it. If it reports damage, TTT offers to restore the newest backup.
+At startup the database is opened, its schema version checked, and SQLite's `quick_check` run before anything writes to it. If SQLite finds damage, or says the file is not a database, TTT offers to restore the newest backup; Quit is the default button, so Enter never replaces the database. Other errors (no permission, a lock, a disk error) say nothing about the data and are reported as they are, without the offer.
 
 A restore works on a copy: the chosen backup is copied next to the database and checked, the live file is set aside rather than deleted, the checked copy takes its place, and the app restarts. JSON import replaces all data in one transaction after a backup.
 
