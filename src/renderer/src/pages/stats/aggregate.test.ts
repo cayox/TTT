@@ -29,6 +29,15 @@ describe('chartPoints', () => {
     ])
     expect(chartPoints(days, '7d', true).map((p) => p.value)).toEqual([1, -1])
   })
+  it('sums weeks from the chosen week start', () => {
+    // Sunday 6 to Tuesday 8 September: one week from Sunday, two from Monday.
+    const week = [day('2026-09-06', 120, 0), ...days]
+    expect(chartPoints(week, '90d', false, 6)).toEqual([{ label: '6 Sep', value: 18, expected: 16 }])
+    expect(chartPoints(week, '90d', false)).toEqual([
+      { label: '31 Aug', value: 2, expected: 0 },
+      { label: '7 Sep', value: 16, expected: 16 }
+    ])
+  })
   it('sums months', () => {
     const pts = chartPoints([...days, day('2026-10-01', 60, 0)], 'all', false)
     expect(pts).toEqual([

@@ -9,13 +9,17 @@ export function granularity(range: Range): 'day' | 'week' | 'month' {
   return range === '7d' || range === '30d' ? 'day' : range === 'all' ? 'month' : 'week'
 }
 
-/** Values in hours so the chart axis reads naturally. */
-export function chartPoints(days: DayStat[], range: Range, delta: boolean): ChartPoint[] {
+/** Values in hours so the chart axis reads naturally. Weeks start on weekStart (0 = Monday, 6 = Sunday). */
+export function chartPoints(days: DayStat[], range: Range, delta: boolean, weekStart: 0 | 6 = 0): ChartPoint[] {
   const g = granularity(range)
   const pick = (w: number, e: number, d: number): number => (delta ? d : w) / 60
   if (g === 'day') return days.map((s) => ({ label: dayMonth(s.date), value: pick(s.workedMin, s.expectedMin, s.deltaMin), expected: s.expectedMin / 60 }))
   if (g === 'week')
-    return weeklyTotals(days).map((w) => ({ label: dayMonth(w.weekStart), value: pick(w.workedMin, w.expectedMin, w.deltaMin), expected: w.expectedMin / 60 }))
+    return weeklyTotals(days, weekStart).map((w) => ({
+      label: dayMonth(w.weekStart),
+      value: pick(w.workedMin, w.expectedMin, w.deltaMin),
+      expected: w.expectedMin / 60
+    }))
   const map = new Map<string, { w: number; e: number; d: number }>()
   for (const s of days) {
     const k = s.date.slice(0, 7)

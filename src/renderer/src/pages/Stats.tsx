@@ -74,7 +74,8 @@ export function StatsPage() {
   const months = current?.months ?? []
   const failed = error?.range === range && !current
 
-  const points = useMemo(() => (stats ? chartPoints(stats.days, range, delta) : []), [stats, range, delta])
+  const weekStart = settings?.weekStart ?? 0
+  const points = useMemo(() => (stats ? chartPoints(stats.days, range, delta, weekStart) : []), [stats, range, delta, weekStart])
   const wd = useMemo(() => (stats ? weekdayAverages(stats.days) : []), [stats])
   const empty = !!stats && stats.totalWorked === 0
   const wdMax = Math.max(1, ...wd.map((d) => Math.max(d.worked, d.expected)))
