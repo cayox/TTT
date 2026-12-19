@@ -66,6 +66,35 @@ describe('monthHours', () => {
   })
 })
 
+describe('monthHours through the month', () => {
+  // 160 h in September (22 workdays, 437 min for the first eight, 436 after), the vacation on the 3rd credited.
+  it('on the first day: nothing behind yet, every workday still ahead', () => {
+    const h = monthHours({ ...base(160 * 60), sessions: [s(1, t(1, 9), t(1, 11))], now: t(1, 11) })
+    expect(h).toMatchObject({ contractMin: 9600, countedMin: 120, flexBeforeTodayMin: 0, todayCountedMin: 120, todayShareMin: 437 })
+    expect(h).toMatchObject({ workdaysLeft: 22, workdaysPassed: 0, projectedFinish: null, projectedShortMin: 0 })
+    expect(h.perWorkdayMin).toBe((9600 - 120) / 22)
+  })
+  it('on the last day: one workday left, the rest of the month behind', () => {
+    // Every workday 8 h, but the 30th only 2 h so far.
+    const days = Array.from({ length: 29 }, (_, i) => i + 1).filter((d) => new Date(2026, 8, d).getDay() % 6 !== 0 && d !== 3)
+    const sessions = [...days.map((d, i) => s(i + 1, t(d, 9), t(d, 17))), s(99, t(30, 9), t(30, 11))]
+    const h = monthHours({ ...base(160 * 60), sessions, now: t(30, 11) })
+    expect(days).toHaveLength(20)
+    expect(h.countedMin).toBe(20 * 480 + 437 + 120)
+    expect(h).toMatchObject({ workdaysLeft: 1, workdaysPassed: 21, todayShareMin: 436, todayCountedMin: 120 })
+    // Ahead before today: 20 × 480 + 437 counted against 9600 − 436 due.
+    expect(h.flexBeforeTodayMin).toBe(20 * 480 + 437 - (9600 - 436))
+    expect(h.remainingMin).toBe(0)
+    expect(h.perWorkdayMin).toBe(0)
+  })
+  it('on a Saturday: no share today, the workdays left start on Monday', () => {
+    const h = monthHours({ ...base(160 * 60), sessions: [s(1, t(19, 10), t(19, 12))], now: t(19, 12) })
+    expect(h).toMatchObject({ todayShareMin: 0, todayCountedMin: 120, workdaysLeft: 8, workdaysPassed: 14 })
+    // Weekend work counts toward the month: flexNow adds all of it.
+    expect(flexNow(h, 120)).toBe(h.flexBeforeTodayMin + 120)
+  })
+})
+
 describe('the first month', () => {
   // 160 h in September; the first session is on Monday 14th, worked in full through Friday 18th.
   const first = t(14, 9)

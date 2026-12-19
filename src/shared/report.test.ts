@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { buildMonthReport, whatsappText } from './report'
+import { breakIssueText, buildMonthReport, whatsappText } from './report'
 import { csvStyle, reportCsv, reportDailyCsv, reportIcs, sessionsCsv } from './data'
 import { formatDelta, formatDuration } from './format'
 import { fromFirstSession, totalBalance, workedMinutesByDay } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
 import { makeTargets } from './time'
 import { holidayChecker } from './holidays'
+import { checkBreaks } from './breaks'
 
 const t = (d: number, h: number, mi = 0): number => new Date(2026, 8, d, h, mi).getTime() // September 2026
 const s = (id: number, a: number, b: number | null, projectId: number | null = 1, note = ''): Session => ({
@@ -424,5 +425,64 @@ describe('work on a public holiday', () => {
     expect(r.restDayWork).toBe(1)
     expect(r.days[5].restDayWork).toBe('holiday')
     expect(make(holidayChecker('HH')).restDayWork).toBe(0)
+  })
+})
+
+describe('buildMonthReport times', () => {
+  const make = (sessions: Session[], now: number, exportRoundMin = 0, exportRounding: 'nearest' | 'employer' = 'nearest') =>
+    buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions,
+      targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: [],
+      schedule,
+      settings: { ...DEFAULT_SETTINGS, exportRoundMin, exportRounding },
+      projects,
+      balanceAtEnd: 0,
+      now
+    })
+  it('splits a session running across midnight, the part after it still running', () => {
+    // Tuesday 15th 22:00, still running at Wednesday 16th 01:00.
+    const r = make([s(1, t(15, 22), null)], t(16, 1))
+    expect(r.days[14].segments).toEqual([expect.objectContaining({ startTs: t(15, 22), endTs: t(16, 0), running: false })])
+    expect(r.days[15].segments).toEqual([expect.objectContaining({ startTs: t(16, 0), endTs: t(16, 1), running: true })])
+    expect([r.days[14].trackedMin, r.days[15].trackedMin]).toEqual([120, 60])
+    expect(whatsappText(r)).toContain('Wed 16  00:00–now')
+  })
+  it('rounds the start of a running session, never its end (it is now)', () => {
+    // 08:07 rounded up to 08:15 by employer rounding; the end stays at now, 12:34.
+    const r = make([s(1, t(16, 8, 7), null)], t(16, 12, 34), 15, 'employer')
+    expect(r.days[15].segments[0]).toMatchObject({ startTs: t(16, 8, 15), endTs: t(16, 12, 34), running: true })
+    expect(r.days[15].trackedMin).toBe(4 * 60 + 19)
+  })
+  it('moves a 23:53 start rounded to the nearest quarter onto the next day', () => {
+    // 23:53–01:07 rounds to 00:00–01:00: nothing is left on the 15th, an hour on the 16th.
+    const r = make([s(1, t(15, 23, 53), t(16, 1, 7))], t(30, 23), 15)
+    expect(r.days[14]).toMatchObject({ segments: [], trackedMin: 0 })
+    expect(r.days[15].segments[0]).toMatchObject({ startTs: t(16, 0), endTs: t(16, 1) })
+    expect(r.days[15].trackedMin).toBe(60)
+    expect(r.trackedMin).toBe(60)
+  })
+})
+
+describe('breakIssueText', () => {
+  const h = (n: number): number => n * 3600000
+  const day = (...spans: [number, number][]) => checkBreaks(spans.map(([a, b]) => ({ a: h(a), b: h(b) })))
+  it('says nothing for a day within the rules', () => {
+    expect(breakIssueText(day([8, 12], [12.5, 16]))).toBeNull()
+    expect(breakIssueText(day([8, 14]))).toBeNull() // exactly 6 h needs no break
+  })
+  it('names the missing break, in whole minutes', () => {
+    expect(breakIssueText(day([8, 15]))).toBe('30 min break missing')
+    expect(breakIssueText(day([8, 12], [12.25, 16]))).toBe('15 min break missing') // 7:45 with 15 min
+    // 9:30 with a 30 min break still misses 15 min.
+    expect(breakIssueText(day([8, 13], [13.5, 18]))).toBe('15 min break missing')
+  })
+  it('flags over 6 h in a row when the break came too late', () => {
+    expect(breakIssueText(day([7, 13.5], [14, 15]))).toBe('Over 6 h without a break')
+  })
+  it('puts over 10 h first', () => {
+    expect(breakIssueText(day([7, 12], [13, 19]))).toBe('Over 10 h')
   })
 })
