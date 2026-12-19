@@ -7,3 +7,4 @@ coverage
 *.log
 build/ssid-helper
 build/TTT Location.app
+.claude/
