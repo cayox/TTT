@@ -60,6 +60,8 @@ export interface IpcContract {
   'overrides:list': [[fromDate: string, toDate: string], DayOverride[]]
   'overrides:set': [[DayOverride], void]
   'overrides:remove': [[date: string], void]
+  /** Removes the `remove` dates, then saves `set`, in one transaction: all or nothing (at most 400 days each). */
+  'overrides:apply': [[{ set: DayOverride[]; remove: string[] }], void]
 
   'projects:list': [[], Project[]]
   'projects:add': [[{ name: string; color: ProjectColor }], Project]
@@ -165,6 +167,7 @@ export const CHANNELS: Channel[] = [
   'overrides:list',
   'overrides:set',
   'overrides:remove',
+  'overrides:apply',
   'projects:list',
   'projects:add',
   'projects:update',

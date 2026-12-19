@@ -48,6 +48,18 @@ const minutesOfDay: Check = (v) => finite(v) && (v as number) >= 0 && (v as numb
 const range = oneOf(['7d', '30d', '90d', '1y', 'all'])
 const year = int(1970, 9999)
 const month = int(0, 11)
+const override = shape({ date, kind: oneOf(['holiday', 'vacation', 'sick', 'custom']), expectedMinutes: nullable(minutesOfDay) }, [
+  'date',
+  'kind',
+  'expectedMinutes'
+])
+/** An array of at most `max` items, each passing `c`. */
+const listOf =
+  (c: Check, max: number): Check =>
+  (v) =>
+    Array.isArray(v) && v.length <= max && v.every(c)
+/** Most days one call may mark at once (a year and a bit). */
+const MAX_DAYS = 400
 const sessionFields = { startTs: ts, endTs: nullable(ts), source, note: str(10000), projectId: nullable(id) }
 
 export const ARGS: { [C in Channel]: Check[] } = {
@@ -70,10 +82,9 @@ export const ARGS: { [C in Channel]: Check[] } = {
   'schedule:get': [],
   'schedule:set': [(v) => Array.isArray(v) && v.length === 7 && v.every(minutesOfDay)],
   'overrides:list': [date, date],
-  'overrides:set': [
-    shape({ date, kind: oneOf(['holiday', 'vacation', 'sick', 'custom']), expectedMinutes: nullable(minutesOfDay) }, ['date', 'kind', 'expectedMinutes'])
-  ],
+  'overrides:set': [override],
   'overrides:remove': [date],
+  'overrides:apply': [shape({ set: listOf(override, MAX_DAYS), remove: listOf(date, MAX_DAYS) }, ['set', 'remove'])],
   'projects:list': [],
   'projects:add': [shape({ name: str(200), color: oneOf(PROJECT_COLORS) }, ['name', 'color'])],
   'projects:update': [id, shape({ name: str(200), color: oneOf(PROJECT_COLORS), archived: bool })],

@@ -702,6 +702,7 @@ async function start(): Promise<void> {
       'schedule:set': (s) => (r.schedule.set(s), r.schedule.get()),
       'overrides:list': (a, b) => r.overrides.list(a, b),
       'overrides:set': (o) => r.overrides.set(o),
+      'overrides:apply': (o) => r.overrides.apply(o),
       'overrides:remove': (d) => r.overrides.remove(d),
       'projects:list': () => r.projects.list(),
       'projects:add': notifyProjects((p) => r.projects.add(p)),

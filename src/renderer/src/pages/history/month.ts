@@ -10,16 +10,33 @@ export interface WeekGroup {
   expected: number
   /** Worked minus expected, today only once its target is met (the running balance rule). */
   delta: number
+  /** Whether the week has begun; a week of planned days only has no totals. */
+  past: boolean
 }
 
 const NO_TARGET: DayTarget = { expectedMin: 0, credited: false }
 
-/** Each day of the month up to today, newest first, with its worked time against its target. */
-export function monthDays(first: string, last: string, today: string, worked: Record<string, number>, targets: Record<string, DayTarget>): DayStat[] {
+/**
+ * Each day of the month up to today, newest first, with its worked time against its target. Days
+ * ahead are only listed when `ahead` picks them (a planned day off, the day that is open); they
+ * show their target but never count toward a total (see groupWeeks and isPast).
+ */
+export function monthDays(
+  first: string,
+  last: string,
+  today: string,
+  worked: Record<string, number>,
+  targets: Record<string, DayTarget>,
+  ahead: (date: string) => boolean = () => false
+): DayStat[] {
   const days: DayStat[] = []
-  for (let d = first; d <= last && d <= today; d = addDays(d, 1)) days.push(dayBalance(d, worked[d] ?? 0, targets[d] ?? NO_TARGET))
+  for (let d = first; d <= last; d = addDays(d, 1))
+    if (d <= today || ahead(d)) days.push(dayBalance(d, d <= today ? (worked[d] ?? 0) : 0, targets[d] ?? NO_TARGET))
   return days.reverse()
 }
+
+/** The days up to today: the ones that count toward totals and the balance. */
+export const pastDays = (days: DayStat[], today: string): DayStat[] => days.filter((d) => d.date <= today)
 
 /** The first day of the week containing date, for a week starting on Monday (0) or Sunday (6). */
 export const weekOf = (date: string, weekStart: 0 | 6): string => addDays(date, -((weekdayIndex(date) - weekStart + 7) % 7))
@@ -31,13 +48,17 @@ export function groupWeeks(days: DayStat[], weekStart: 0 | 6, today: string): We
     const key = weekOf(d.date, weekStart)
     map.set(key, [...(map.get(key) ?? []), d])
   }
-  return [...map.entries()].map(([start, ds]) => ({
-    weekStart: start,
-    days: ds,
-    worked: ds.reduce((a, b) => a + b.workedMin, 0),
-    expected: ds.reduce((a, b) => a + b.expectedMin, 0),
-    delta: runningBalance(ds, today)
-  }))
+  return [...map.entries()].map(([start, ds]) => {
+    const counted = pastDays(ds, today)
+    return {
+      weekStart: start,
+      days: ds,
+      worked: counted.reduce((a, b) => a + b.workedMin, 0),
+      expected: counted.reduce((a, b) => a + b.expectedMin, 0),
+      delta: runningBalance(ds, today),
+      past: counted.length > 0
+    }
+  })
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')

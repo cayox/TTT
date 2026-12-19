@@ -42,6 +42,13 @@ describe('IPC argument checks', () => {
     expect(badArgs('schedule:set', [[480, 480]])).not.toBeNull()
     expect(badArgs('overrides:set', [{ date: '2026-01-01', kind: 'sick', expectedMinutes: null }])).toBeNull()
     expect(badArgs('overrides:set', [{ date: '2026-01-01', kind: 'party', expectedMinutes: null }])).not.toBeNull()
+    const day = { date: '2026-01-01', kind: 'vacation', expectedMinutes: null }
+    expect(badArgs('overrides:apply', [{ set: [day], remove: ['2026-01-02'] }])).toBeNull()
+    expect(badArgs('overrides:apply', [{ set: [], remove: [] }])).toBeNull()
+    expect(badArgs('overrides:apply', [{ set: [{ ...day, kind: 'party' }], remove: [] }])).not.toBeNull()
+    expect(badArgs('overrides:apply', [{ set: [day] }])).not.toBeNull()
+    expect(badArgs('overrides:apply', [{ set: Array(401).fill(day), remove: [] }])).not.toBeNull()
+    expect(badArgs('overrides:apply', [{ set: [], remove: ['tomorrow'] }])).not.toBeNull()
     expect(badArgs('settings:set', [{ anything: 1 }])).toBeNull()
     expect(badArgs('settings:set', [null])).not.toBeNull()
   })

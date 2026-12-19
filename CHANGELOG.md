@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Plan time off ahead: History goes up to a year into the future, where days can be marked as vacation, sick or a holiday. **Add time off…** marks a whole stretch at once, skipping the days your weekly schedule has off, and one Undo takes it back. Days ahead never count toward a total until they come.
+
 ### Changed
 
 - The balance no longer drops by today's whole target in the morning. Today counts once its target is met, the way flextime this month already did, and the balance on Today moves with the running timer. Stats, History's month and week totals and the timesheet agree with it; Stats and the timesheet say how much of today is still to go.

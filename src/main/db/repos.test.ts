@@ -66,6 +66,26 @@ describe('schedule/overrides/settings', () => {
     r.overrides.set({ date: '2028-02-29', kind: 'custom', expectedMinutes: 0 })
     expect(r.overrides.list('2028-02-29', '2028-02-29')).toHaveLength(1)
   })
+  it('applies a stretch of days off in one go, all or nothing', () => {
+    r.overrides.set({ date: '2027-03-01', kind: 'custom', expectedMinutes: 240 })
+    const days = ['2027-03-01', '2027-03-02', '2027-03-03'].map((date) => ({ date, kind: 'vacation' as const, expectedMinutes: null }))
+    r.overrides.apply({ set: days, remove: [] })
+    expect(r.overrides.list('2027-03-01', '2027-03-31')).toEqual(days)
+    // Undo: the custom day comes back, the others go.
+    r.overrides.apply({ set: [{ date: '2027-03-01', kind: 'custom', expectedMinutes: 240 }], remove: ['2027-03-02', '2027-03-03'] })
+    expect(r.overrides.list('2027-03-01', '2027-03-31')).toEqual([{ date: '2027-03-01', kind: 'custom', expectedMinutes: 240 }])
+    // One bad day refuses the whole batch.
+    expect(() =>
+      r.overrides.apply({
+        set: [
+          { date: '2027-03-02', kind: 'sick', expectedMinutes: null },
+          { date: '2027-02-30', kind: 'sick', expectedMinutes: null }
+        ],
+        remove: ['2027-03-01']
+      })
+    ).toThrow(/2027-02-30/)
+    expect(r.overrides.list('2027-03-01', '2027-03-31')).toHaveLength(1)
+  })
   it('settings merge', () => {
     expect(r.settings.get()).toEqual(DEFAULT_SETTINGS)
     r.settings.set({ theme: 'dark', workSsids: ['x'] })

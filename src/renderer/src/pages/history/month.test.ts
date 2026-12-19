@@ -11,6 +11,23 @@ describe('monthDays', () => {
   })
 })
 
+describe('days ahead', () => {
+  const targets = { '2026-09-09': { expectedMin: 480, credited: true }, '2026-09-10': { expectedMin: 480, credited: false } }
+  it('lists picked days ahead without counting them', () => {
+    const days = monthDays('2026-09-01', '2026-09-30', '2026-09-08', {}, targets, (d) => d === '2026-09-09')
+    expect(days[0]).toMatchObject({ date: '2026-09-09', workedMin: 480, expectedMin: 480, deltaMin: 0, credited: true })
+    expect(days.map((d) => d.date)).not.toContain('2026-09-10')
+    const [week] = groupWeeks(days, 0, '2026-09-08')
+    // Monday the 7th and Tuesday the 8th have no target here; the planned Wednesday adds nothing.
+    expect(week).toMatchObject({ worked: 0, expected: 0, delta: 0, past: true })
+  })
+  it('gives a week of planned days only no totals', () => {
+    const days = monthDays('2026-09-01', '2026-09-30', '2026-09-08', {}, { '2026-09-21': { expectedMin: 480, credited: true } }, (d) => d === '2026-09-21')
+    const week = groupWeeks(days, 0, '2026-09-08').find((w) => w.weekStart === '2026-09-21')!
+    expect(week).toMatchObject({ worked: 0, expected: 0, delta: 0, past: false })
+  })
+})
+
 describe('groupWeeks', () => {
   const days = monthDays('2026-09-01', '2026-09-30', '2026-09-08', {}, {})
   it('groups by Monday weeks', () => {

@@ -198,6 +198,22 @@ export function createRepos(db: DB) {
     },
     remove(date: string): void {
       db.prepare('DELETE FROM day_overrides WHERE date = ?').run(date)
+    },
+    /**
+     * Removes the `remove` dates, then saves `set`, in one transaction, e.g. a stretch of time off
+     * or putting back what it replaced. Throws before changing anything when a day is not valid.
+     */
+    apply(o: { set: DayOverride[]; remove: string[] }): void {
+      for (const x of o.set) {
+        const problem = overrideProblem(x)
+        if (problem) throw new Error(`${x.date}: ${problem}`)
+      }
+      const del = db.prepare('DELETE FROM day_overrides WHERE date = ?')
+      const ins = db.prepare('INSERT OR REPLACE INTO day_overrides (date, kind, expected_minutes) VALUES (?, ?, ?)')
+      db.transaction(() => {
+        for (const d of o.remove) del.run(d)
+        for (const x of o.set) ins.run(x.date, x.kind, x.expectedMinutes)
+      })()
     }
   }
 

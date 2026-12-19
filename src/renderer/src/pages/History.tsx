@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { CaretDown, CaretLeft, CaretRight, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
+import { CalendarPlus, CaretDown, CaretLeft, CaretRight, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
 import { Badge, Button, Card, IconButton, Input, NumberField, Page, ProjectLabel, ProjectSelect, Segmented, cx } from '../components/ui'
 import { SessionEditor } from '../components/SessionEditor'
 import { ExportMenu } from '../components/ExportMenu'
+import { TimeOffDialog } from '../components/TimeOffDialog'
 import { errorText, useToast } from '../lib/toast'
 import { useSessionActions } from '../lib/sessions'
 import { useTracker } from '../lib/tracker'
@@ -11,7 +12,7 @@ import { isTyping, modalOpen } from '../lib/keys'
 import { dayShort, monthYear, WEEKDAYS_SHORT } from '../lib/dates'
 import type { Tone } from '../components/ui'
 import { addDays, dateKey, runningBalance, startOfDay, weekdayIndex, workByDay, workedMinutesByDay, type DayTarget } from '../../../shared/time'
-import { calendarRows, groupWeeks, monthDays, moveDay } from './history/month'
+import { calendarRows, groupWeeks, monthDays, moveDay, pastDays } from './history/month'
 import { overlappingIds } from '../../../shared/intervals'
 import { checkBreaks } from '../../../shared/breaks'
 import { breakIssueText } from '../../../shared/report'
@@ -25,6 +26,9 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 const KIND_LABEL: Record<DayKind, string> = { vacation: 'Vacation', sick: 'Sick', holiday: 'Holiday', custom: 'Custom' }
 
 const fmtDay = dayShort
+/** How far ahead History goes, so days off can be planned. */
+const MONTHS_AHEAD = 12
+const monthIndex = (y: number, m: number): number => y * 12 + m
 const deltaTone = (n: number): Tone => (n > 0 ? 'over' : n < 0 ? 'under' : 'neutral')
 
 function OverrideControl({
@@ -81,7 +85,8 @@ function DayRow({
   onToggle,
   refetch,
   overlaps,
-  breakIssue
+  breakIssue,
+  future
 }: {
   stat: DayStat
   sessions: Session[]
@@ -94,13 +99,15 @@ function DayRow({
   overlaps: Set<number>
   /** Break-rule problem on this day, or null. */
   breakIssue: string | null
+  /** After today: it can only be marked as a day off. */
+  future: boolean
 }) {
   const hasOverlap = sessions.some((s) => overlaps.has(s.id))
   const { projectById } = useTracker()
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const act = useSessionActions(refetch)
   const toast = useToast()
-  const quiet = stat.expectedMin === 0 && stat.workedMin === 0 && !override
+  const quiet = future ? !override : stat.expectedMin === 0 && stat.workedMin === 0 && !override
   const actual = stat.credited ? Math.max(0, stat.workedMin) : stat.workedMin
   const run = async (fn: () => Promise<unknown>, fail: string): Promise<boolean> => {
     try {
@@ -137,7 +144,13 @@ function DayRow({
         <CaretDown size={14} className={cx('shrink-0 text-faint transition-transform duration-150', !open && '-rotate-90')} />
         <span className="w-28 shrink-0 text-[13px] font-medium">{fmtDay(stat.date)}</span>
         <span className="tnum flex-1 text-[13px] text-muted">
-          {formatDuration(stat.workedMin)} <span className="text-faint">of {formatDuration(stat.expectedMin)}</span>
+          {future ? (
+            <span className="text-faint">{override ? 'Planned' : 'Ahead'}</span>
+          ) : (
+            <>
+              {formatDuration(stat.workedMin)} <span className="text-faint">of {formatDuration(stat.expectedMin)}</span>
+            </>
+          )}
         </span>
         {hasOverlap && <Badge tone="under">Overlap</Badge>}
         {breakIssue && (
@@ -151,11 +164,14 @@ function DayRow({
             {override.kind === 'custom' ? ` ${formatDuration(override.expectedMinutes ?? 0)}` : ''}
           </Badge>
         )}
-        {!quiet && !stat.credited && <Badge tone={deltaTone(stat.deltaMin)}>{formatDelta(stat.deltaMin)}</Badge>}
+        {!future && !quiet && !stat.credited && <Badge tone={deltaTone(stat.deltaMin)}>{formatDelta(stat.deltaMin)}</Badge>}
       </button>
       {open && (
         <div className="flex flex-col gap-3 px-4 pb-4 pl-11">
-          {sessions.length === 0 && editing !== 'new' && (
+          {future && (
+            <p className="text-[13px] text-muted">This day is still ahead. You can mark it as time off now; sessions can be added once it has started.</p>
+          )}
+          {!future && sessions.length === 0 && editing !== 'new' && (
             <p className="text-[13px] text-muted">No sessions recorded{stat.credited ? `; ${formatDuration(actual)} tracked, day is credited` : ''}.</p>
           )}
           {sessions.map((s) =>
@@ -196,7 +212,7 @@ function DayRow({
               </div>
             )
           )}
-          {editing === 'new' ? (
+          {future ? null : editing === 'new' ? (
             <SessionEditor
               date={stat.date}
               onCancel={() => setEditing(null)}
@@ -211,7 +227,7 @@ function DayRow({
               </Button>
             </div>
           )}
-          <div className="border-t border-line pt-3">
+          <div className={cx(!future && 'border-t border-line pt-3')}>
             <OverrideControl date={stat.date} override={override} schedule={schedule} onSet={setMarker} onClear={clearMarker} />
           </div>
         </div>
@@ -236,6 +252,7 @@ export function HistoryPage() {
   const [openDate, setOpenDate] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [projectFilter, setProjectFilter] = useState<number | null>(null)
+  const [timeOff, setTimeOff] = useState(false)
   const { projects } = useTracker()
 
   const first = `${ym.y}-${pad(ym.m + 1)}-01`
@@ -301,22 +318,30 @@ export function HistoryPage() {
   }, [pending, loaded, ym])
 
   const today = dateKey(Date.now())
-  const { weeks, monthWorked, monthExpected, monthDelta } = useMemo(() => {
-    const days = monthDays(first, last, today, workedMinutesByDay(sessions, Date.now(), settings), targets)
+  const { days, weeks, monthWorked, monthExpected, monthDelta } = useMemo(() => {
+    // Days ahead are listed once marked or opened; they never count toward the totals.
+    const marked = new Set(overrides.map((o) => o.date))
+    const days = monthDays(first, last, today, workedMinutesByDay(sessions, Date.now(), settings), targets, (d) => marked.has(d) || d === openDate)
+    const counted = pastDays(days, today)
     return {
+      days,
       weeks: groupWeeks(days, settings.weekStart, today),
-      monthWorked: days.reduce((a, b) => a + b.workedMin, 0),
-      monthExpected: days.reduce((a, b) => a + b.expectedMin, 0),
+      monthWorked: counted.reduce((a, b) => a + b.workedMin, 0),
+      monthExpected: counted.reduce((a, b) => a + b.expectedMin, 0),
       // Today only counts once its target is met, like the running balance.
       monthDelta: runningBalance(days, today)
     }
-  }, [sessions, targets, settings, first, last, today])
+  }, [sessions, targets, settings, overrides, first, last, today, openDate])
 
   const isCurrent = ym.y === now.getFullYear() && ym.m === now.getMonth()
+  const atMax = monthIndex(ym.y, ym.m) >= monthIndex(now.getFullYear(), now.getMonth()) + MONTHS_AHEAD
+  const future = first > today
   const shift = useCallback((n: number): void => {
     setOpenDate(null)
     setYm((c) => {
       const d = new Date(c.y, c.m + n, 1)
+      const t = new Date()
+      if (monthIndex(d.getFullYear(), d.getMonth()) > monthIndex(t.getFullYear(), t.getMonth()) + MONTHS_AHEAD) return c
       return { y: d.getFullYear(), m: d.getMonth() }
     })
   }, [])
@@ -351,8 +376,8 @@ export function HistoryPage() {
     : weeks
   const matchCount = filtering ? sessions.filter((x) => x.startTs >= startOfDay(first) && matches(x)).length : 0
 
-  const isCurrentRef = useRef(isCurrent)
-  isCurrentRef.current = isCurrent
+  const atMaxRef = useRef(atMax)
+  atMaxRef.current = atMax
 
   // ←/→ switch months when nothing that uses the arrow keys itself has focus.
   useEffect(() => {
@@ -360,7 +385,7 @@ export function HistoryPage() {
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || modalOpen()) return
       if ((e.target as HTMLElement | null)?.closest('figure, [role="radiogroup"], [role="grid"], [role="menu"], [role="slider"]')) return
       if (e.key === 'ArrowLeft') shift(-1)
-      if (e.key === 'ArrowRight' && !isCurrentRef.current) shift(1)
+      if (e.key === 'ArrowRight' && !atMaxRef.current) shift(1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -370,22 +395,38 @@ export function HistoryPage() {
     requestAnimationFrame(() => document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
+  // The dialog starts at the open day, or today in this month, or the 1st.
+  const timeOffStart = openDate ?? (today >= first && today <= last ? today : first)
+
   return (
     <Page
       title={monthYear(ym.y, ym.m)}
       subtitle={
-        <>
-          {formatDuration(monthWorked)} worked of {formatDuration(monthExpected)}
-          {monthExpected > 0 || monthWorked > 0 ? (
-            <>
-              {' '}
-              · <span className={cx(monthDelta > 0 ? 'text-over' : monthDelta < 0 ? 'text-under' : '')}>{formatDelta(monthDelta)}</span>
-            </>
-          ) : null}
-        </>
+        future ? (
+          'Ahead: mark vacation and other days off in advance'
+        ) : (
+          <>
+            {formatDuration(monthWorked)} worked of {formatDuration(monthExpected)}
+            {monthExpected > 0 || monthWorked > 0 ? (
+              <>
+                {' '}
+                ·{' '}
+                <span
+                  title={isCurrent ? 'Today counts once its target is met' : undefined}
+                  className={cx(monthDelta > 0 ? 'text-over' : monthDelta < 0 ? 'text-under' : '')}
+                >
+                  {formatDelta(monthDelta)}
+                </span>
+              </>
+            ) : null}
+          </>
+        )
       }
       actions={
         <div className="flex items-center gap-1.5">
+          <Button icon={<CalendarPlus size={14} />} onClick={() => setTimeOff(true)}>
+            Add time off…
+          </Button>
           <ExportMenu year={ym.y} month={ym.m} label={monthYear(ym.y, ym.m)} />
           <span aria-hidden className="mx-1 h-5 w-px bg-line-strong" />
           <IconButton label="Previous month (←)" onClick={() => shift(-1)}>
@@ -400,7 +441,7 @@ export function HistoryPage() {
           >
             This month
           </Button>
-          <IconButton label="Next month (→)" disabled={isCurrent} onClick={() => shift(1)}>
+          <IconButton label="Next month (→)" disabled={atMax} onClick={() => shift(1)}>
             <CaretRight size={16} />
           </IconButton>
         </div>
@@ -413,13 +454,13 @@ export function HistoryPage() {
             <div key={i} className="h-11 rounded-md bg-sunken" />
           ))}
         </div>
-      ) : weeks.length === 0 ? (
+      ) : weeks.length === 0 && !future ? (
         <Card>
           <p className="py-10 text-center text-[13px] text-muted">Nothing to show for this month yet.</p>
         </Card>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2" role="search">
+          <div className={cx('flex flex-wrap items-center gap-2', future && 'hidden')} role="search">
             <div className="relative w-64">
               <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
               <Input
@@ -449,18 +490,21 @@ export function HistoryPage() {
               </>
             )}
           </div>
-          <MonthGrid
-            y={ym.y}
-            m={ym.m}
-            days={weeks.flatMap((w) => w.days)}
-            today={today}
-            weekStart={settings.weekStart}
-            overrides={ovMap}
-            selected={openDate}
-            onSelect={openDay}
-          />
+          <MonthGrid y={ym.y} m={ym.m} days={days} today={today} weekStart={settings.weekStart} overrides={ovMap} selected={openDate} onSelect={openDay} />
           <Card padded={false} className="overflow-clip">
-            {filtering && shownWeeks.length === 0 && <p className="py-10 text-center text-[13px] text-muted">No sessions this month match.</p>}
+            {weeks.length === 0 ? (
+              <div className="grid place-items-center gap-2 px-6 py-10 text-center">
+                <p className="text-sm font-medium">Nothing planned in {monthYear(ym.y, ym.m)} yet</p>
+                <p className="max-w-[46ch] text-xs text-muted">
+                  Pick a day in the calendar to mark it as vacation, sick or a holiday, or mark a whole stretch at once.
+                </p>
+                <Button size="sm" className="mt-1" icon={<CalendarPlus size={13} />} onClick={() => setTimeOff(true)}>
+                  Add time off…
+                </Button>
+              </div>
+            ) : (
+              filtering && shownWeeks.length === 0 && <p className="py-10 text-center text-[13px] text-muted">No sessions this month match.</p>
+            )}
             {shownWeeks.map((w) => (
               <section key={w.weekStart} aria-label={`Week of ${fmtDay(w.weekStart)}`}>
                 <header
@@ -468,10 +512,12 @@ export function HistoryPage() {
                   style={{ zIndex: 1 }}
                 >
                   <h2 className="text-xs font-medium text-muted">Week of {fmtDay(w.weekStart)}</h2>
-                  <span className="tnum flex items-center gap-2 text-xs text-muted">
-                    {formatDuration(w.worked)} / {formatDuration(w.expected)}
-                    <Badge tone={deltaTone(w.delta)}>{formatDelta(w.delta)}</Badge>
-                  </span>
+                  {w.past && (
+                    <span className="tnum flex items-center gap-2 text-xs text-muted">
+                      {formatDuration(w.worked)} / {formatDuration(w.expected)}
+                      <Badge tone={deltaTone(w.delta)}>{formatDelta(w.delta)}</Badge>
+                    </span>
+                  )}
                 </header>
                 {w.days.map((s) => (
                   <DayRow
@@ -482,6 +528,7 @@ export function HistoryPage() {
                     sessions={daySessions(s.date)}
                     overlaps={overlaps}
                     breakIssue={breakIssues.get(s.date) ?? null}
+                    future={s.date > today}
                     open={filtering || openDate === s.date}
                     onToggle={() => setOpenDate(openDate === s.date ? null : s.date)}
                     refetch={refetch}
@@ -492,6 +539,7 @@ export function HistoryPage() {
           </Card>
         </>
       )}
+      <TimeOffDialog open={timeOff} onClose={() => setTimeOff(false)} initialDate={timeOffStart} schedule={schedule} onChanged={refetch} />
     </Page>
   )
 }
@@ -519,11 +567,11 @@ function MonthGrid({
   const byDate = new Map(days.map((d) => [d.date, d]))
   const rows = calendarRows(y, m, weekStart)
   const heads = weekStart === 6 ? [WEEKDAYS_SHORT[6], ...WEEKDAYS_SHORT.slice(0, 6)] : WEEKDAYS_SHORT
-  const maxAbs = Math.max(60, ...days.filter((d) => !d.credited).map((d) => Math.abs(d.deltaMin)))
+  const maxAbs = Math.max(60, ...days.filter((d) => !d.credited && d.date <= today).map((d) => Math.abs(d.deltaMin)))
   const first = `${y}-${pad(m + 1)}-01`
   const lastDay = `${y}-${pad(m + 1)}-${pad(new Date(y, m + 1, 0).getDate())}`
-  // Future days cannot be picked, so the keyboard stops at today.
-  const last = lastDay < today ? lastDay : today
+  // Days ahead can be picked too, to plan time off.
+  const last = lastDay
   // One Tab stop for the whole grid: the open day, else today, else the month's last pickable day.
   const [focusDay, setFocusDay] = useState<string | null>(null)
   const pick = (d: string | null): d is string => !!d && d >= first && d <= last
@@ -531,8 +579,9 @@ function MonthGrid({
   const grid = useRef<HTMLDivElement>(null)
 
   const fill = (d: DayStat | undefined, date: string): { bg?: string; cls: string } => {
-    if (!d) return { cls: date > today ? 'text-faint/60' : 'text-faint' }
-    if (overrides.has(date) || d.credited) return { cls: 'bg-accent-soft text-accent' }
+    if (overrides.has(date)) return { cls: 'bg-accent-soft text-accent' }
+    if (!d || date > today) return { cls: date > today ? 'text-faint/60' : 'text-faint' }
+    if (d.credited) return { cls: 'bg-accent-soft text-accent' }
     if (d.expectedMin === 0 && d.workedMin === 0) return { cls: 'text-faint' }
     const t = Math.min(1, Math.abs(d.deltaMin) / maxAbs)
     const col = d.deltaMin >= 0 ? 'var(--over)' : 'var(--under)'
@@ -565,17 +614,23 @@ function MonthGrid({
                 const d = byDate.get(date)
                 const f = fill(d, date)
                 const future = date > today
+                const ov = overrides.get(date)
                 return (
                   <div key={date} role="gridcell" aria-selected={selected === date}>
                     <button
                       type="button"
                       data-date={date}
-                      disabled={future}
                       tabIndex={date === tabDay ? 0 : -1}
                       onClick={() => (setFocusDay(date), onSelect(date))}
                       onKeyDown={(e) => onKey(e, date)}
-                      aria-label={`${fmtDay(date)}${d ? `, ${formatDuration(d.workedMin)} worked, ${formatDelta(d.deltaMin)}` : ''}`}
-                      title={d ? `${fmtDay(date)} · ${formatDuration(d.workedMin)} (${formatDelta(d.deltaMin)})` : fmtDay(date)}
+                      aria-label={`${fmtDay(date)}${future ? (ov ? `, planned: ${KIND_LABEL[ov.kind]}` : ', ahead') : d ? `, ${formatDuration(d.workedMin)} worked, ${formatDelta(d.deltaMin)}` : ''}`}
+                      title={
+                        future
+                          ? `${fmtDay(date)}${ov ? ` · ${KIND_LABEL[ov.kind]}` : ''}`
+                          : d
+                            ? `${fmtDay(date)} · ${formatDuration(d.workedMin)} (${formatDelta(d.deltaMin)})`
+                            : fmtDay(date)
+                      }
                       className={cx(
                         'no-drag tnum grid h-9 w-full place-items-center rounded-md text-xs font-medium transition-[transform,box-shadow] duration-150 enabled:hover:scale-105 enabled:active:scale-95',
                         f.cls,
