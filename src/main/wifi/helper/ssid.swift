@@ -6,7 +6,8 @@
 //   ssid-helper            print the current SSID; exit 1 if there is none to print
 //   ssid-helper --status   print the Location authorization status; never prompts
 //   ssid-helper --request  prompt if the status is still undecided, then print the status
-//   ssid-helper --locate   print "<lat> <lon> <accuracy m>" of the current location; exit 1 without one
+//   ssid-helper --locate   print "<lat> <lon> <accuracy m> <age s>" of the current location; exit 1 without one
+//                          (the age says how old the fix is: after the timeout it may be a stale cached one)
 import CoreWLAN
 import CoreLocation
 import Foundation
@@ -101,7 +102,8 @@ case "--request":
   print(name(location.request(timeout: 60)))
 case "--locate":
   if let l = location.locate(timeout: 10) {
-    print(String(format: "%.6f %.6f %.0f", l.coordinate.latitude, l.coordinate.longitude, l.horizontalAccuracy))
+    let age = max(0, -l.timestamp.timeIntervalSinceNow)
+    print(String(format: "%.6f %.6f %.0f %.0f", l.coordinate.latitude, l.coordinate.longitude, l.horizontalAccuracy, age))
   } else { exit(1) }
 default:
   // Never prompts: the app asks for access explicitly (--request), polling for the name must not block.

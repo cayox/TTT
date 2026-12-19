@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createWifiWatcher, distanceM, matchWorkNetwork, matchWorkPlace } from './watcher'
 import { bundleOf, parseArpMac, parseRouteGateway, parseWifiDevice } from './ssid'
-import { parseFix } from './location'
+import { parseFix, readFix } from './location'
 
 function setup(grace = 5, opts: { wifiSession?: boolean; routers?: Record<string, string>; isDayOff?: (date: string) => boolean } = {}) {
   let t = 1_000_000
@@ -419,6 +419,15 @@ describe('location fix parsing', () => {
     expect(parseFix('')).toBeNull()
     expect(parseFix('91 0 10')).toBeNull()
     expect(parseFix('nope')).toBeNull()
+  })
+  it('reads the age of the fix and refuses a stale one', () => {
+    expect(readFix('52.520000 13.405000 65 3')).toEqual({ fix: { lat: 52.52, lon: 13.405, accuracy: 65 }, ageMs: 3000 })
+    expect(parseFix('52.520000 13.405000 65 120')).toEqual({ lat: 52.52, lon: 13.405, accuracy: 65 })
+    // The helper gave up waiting for a recent fix and printed one from an hour ago.
+    expect(parseFix('52.520000 13.405000 65 3600')).toBeNull()
+    expect(parseFix('52.520000 13.405000 65 soon')).toBeNull()
+    // An older helper prints no age: its fix counts as current, as before.
+    expect(readFix('52.520000 13.405000 65')?.ageMs).toBe(0)
   })
 })
 

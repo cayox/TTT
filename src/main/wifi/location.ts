@@ -59,16 +59,40 @@ export async function requestLocation(): Promise<LocationStatus> {
   return after
 }
 
-/** Parses the helper's `--locate` line: "<lat> <lon> <accuracy>". */
-export function parseFix(out: string | null): LocationFix | null {
-  const [lat, lon, accuracy] = (out ?? '').trim().split(/\s+/).map(Number)
+/**
+ * A fix older than this says where the Mac was, not where it is. The helper waits up to 10 s for a
+ * recent fix and then prints what it has, which can be a cached one from much earlier.
+ */
+export const MAX_FIX_AGE_MS = 120000
+
+/**
+ * Reads the helper's `--locate` line: "<lat> <lon> <accuracy m> <age s>". A helper built before the
+ * age was added prints only the first three; its fix is taken as current, as it always was.
+ */
+export function readFix(out: string | null): { fix: LocationFix; ageMs: number } | null {
+  const parts = (out ?? '').trim().split(/\s+/)
+  const [lat, lon, accuracy] = parts.slice(0, 3).map(Number)
   if (![lat, lon, accuracy].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || accuracy < 0) return null
-  return { lat, lon, accuracy }
+  const age = parts.length > 3 ? Number(parts[3]) : 0
+  if (!Number.isFinite(age)) return null
+  return { fix: { lat, lon, accuracy }, ageMs: Math.max(0, age) * 1000 }
 }
 
-/** A fresh location fix; null without access or when macOS has none. */
+/** The fix in a `--locate` line, or null when there is none or it is too old to say where the Mac is now. */
+export function parseFix(out: string | null): LocationFix | null {
+  const r = readFix(out)
+  return r && r.ageMs <= MAX_FIX_AGE_MS ? r.fix : null
+}
+
+/** A fresh location fix with its age; null without access, when macOS has none, or when the only one is stale. */
+async function locateAged(): Promise<{ fix: LocationFix; ageMs: number } | null> {
+  const r = readFix(await runHelper(['--locate'], 15000))
+  return r && r.ageMs <= MAX_FIX_AGE_MS ? r : null
+}
+
+/** A fresh location fix; null without access, when macOS has none, or when the only one is stale. */
 export async function locate(): Promise<LocationFix | null> {
-  return parseFix(await runHelper(['--locate'], 15000))
+  return (await locateAged())?.fix ?? null
 }
 
 /** How often auto-tracking reads the location; the Wi-Fi watcher polls far more often than places need. */
@@ -85,10 +109,11 @@ export function recentFix(now = Date.now()): Promise<LocationFix | null> {
   if (now - lastTry < FIX_EVERY_MS) return Promise.resolve(keep())
   if (inFlight) return inFlight
   lastTry = now
-  inFlight = locate()
-    .then((fix) => {
-      if (fix) cached = { fix, at: Date.now() }
-      return fix ?? keep()
+  inFlight = locateAged()
+    .then((r) => {
+      // Kept from when macOS took it, not from when it was read, so an older fix also runs out sooner.
+      if (r) cached = { fix: r.fix, at: Date.now() - r.ageMs }
+      return r?.fix ?? keep()
     })
     .finally(() => (inFlight = null))
   return inFlight
