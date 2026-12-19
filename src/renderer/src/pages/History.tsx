@@ -14,7 +14,7 @@ import type { Tone } from '../components/ui'
 import { addDays, dateKey, runningBalance, startOfDay, weekdayIndex, workByDay, workedMinutesByDay, type DayTarget } from '../../../shared/time'
 import { calendarRows, groupWeeks, monthDays, moveDay, pastDays } from './history/month'
 import { overlappingIds } from '../../../shared/intervals'
-import { checkBreaks } from '../../../shared/breaks'
+import { MIN_REST_MIN, checkBreaks, restViolations, sundayWorkDays } from '../../../shared/breaks'
 import { breakIssueText } from '../../../shared/report'
 import { takePendingDay } from '../lib/nav'
 import type { DayStat } from '../../../shared/time'
@@ -30,6 +30,12 @@ const fmtDay = dayShort
 const MONTHS_AHEAD = 12
 const monthIndex = (y: number, m: number): number => y * 12 + m
 const deltaTone = (n: number): Tone => (n > 0 ? 'over' : n < 0 ? 'under' : 'neutral')
+
+/** ArbZG flags on a day besides the break rules: too little rest before it (§5), Sunday or holiday work (§9). */
+interface RestFlags {
+  restMin?: number
+  restDay?: 'sunday' | 'holiday'
+}
 
 function OverrideControl({
   date,
@@ -86,6 +92,7 @@ function DayRow({
   refetch,
   overlaps,
   breakIssue,
+  rest,
   future
 }: {
   stat: DayStat
@@ -101,6 +108,8 @@ function DayRow({
   breakIssue: string | null
   /** After today: it can only be marked as a day off. */
   future: boolean
+  /** Rest-period and Sunday or holiday flags. */
+  rest: RestFlags
 }) {
   const hasOverlap = sessions.some((s) => overlaps.has(s.id))
   const { projectById } = useTracker()
@@ -156,6 +165,20 @@ function DayRow({
         {breakIssue && (
           <span title={`German break rules (ArbZG): ${breakIssue}`}>
             <Badge tone="under">{breakIssue}</Badge>
+          </span>
+        )}
+        {rest.restMin !== undefined && (
+          <span
+            title={`Only ${formatDuration(rest.restMin)} h of rest before this day. The German Working Hours Act (ArbZG §5) asks for 11 hours between working days.`}
+          >
+            <Badge tone="under">Short rest</Badge>
+          </span>
+        )}
+        {rest.restDay && (
+          <span
+            title={`Work on a ${rest.restDay === 'sunday' ? 'Sunday' : 'public holiday'}. The German Working Hours Act (ArbZG §9) allows it only in exceptions, with a day off in lieu (§11).`}
+          >
+            <Badge tone="under">{rest.restDay === 'sunday' ? 'Sunday work' : 'Holiday work'}</Badge>
           </span>
         )}
         {override && (
@@ -356,6 +379,15 @@ export function HistoryPage() {
     }
     return out
   }, [sessions, settings.breakRules, today])
+  // Same rules as the timesheet: only with the break rules (ArbZG) on.
+  const restFlags = useMemo(() => {
+    const out = new Map<string, RestFlags>()
+    if (!settings.breakRules) return out
+    const now = Date.now()
+    for (const v of restViolations(sessions, MIN_REST_MIN, now)) out.set(v.date, { restMin: v.restMin })
+    for (const x of sundayWorkDays(sessions, undefined, now)) out.set(x.date, { ...out.get(x.date), restDay: x.kind })
+    return out
+  }, [sessions, settings.breakRules])
 
   // Search notes and filter by project: only matching sessions and their days are shown, expanded.
   const q = query.trim().toLowerCase()
@@ -529,6 +561,7 @@ export function HistoryPage() {
                     overlaps={overlaps}
                     breakIssue={breakIssues.get(s.date) ?? null}
                     future={s.date > today}
+                    rest={restFlags.get(s.date) ?? NO_FLAGS}
                     open={filtering || openDate === s.date}
                     onToggle={() => setOpenDate(openDate === s.date ? null : s.date)}
                     refetch={refetch}
@@ -680,5 +713,6 @@ interface MonthData {
   targets: Record<string, DayTarget>
 }
 const NONE: Session[] = []
+const NO_FLAGS: RestFlags = {}
 const NO_OVERRIDES: DayOverride[] = []
 const NO_TARGETS: Record<string, DayTarget> = {}

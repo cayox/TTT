@@ -1,6 +1,6 @@
 import { addDays, dateKey, dayBalance, startOfDay, weekdayIndex, type Targets } from './time'
 import { formatClock, formatDelta, formatDuration } from './format'
-import { breakDeduction, checkBreaks } from './breaks'
+import { MIN_REST_MIN, breakDeduction, checkBreaks, restViolations, sundayWorkDays } from './breaks'
 import { exclusiveParts } from './intervals'
 import type { DayKind, DayOverride, Project, ProjectColor, Session, Settings } from './types'
 
@@ -42,6 +42,10 @@ export interface ReportDay {
   deductedMin: number
   /** Why the day breaks the German break rules; null when it does not (or the rules are off). */
   breakIssue: string | null
+  /** §5: the rest before this day was too short; null when it was not (or the rules are off). */
+  restIssue: string | null
+  /** §9: work on a Sunday or a public holiday; null when there was none (or the rules are off). */
+  restDayWork: 'sunday' | 'holiday' | null
 }
 
 export interface MonthReport {
@@ -73,6 +77,10 @@ export interface MonthReport {
   roundMin: number
   /** Days with a break-rule issue. */
   breakIssues: number
+  /** Days that start with too little rest after the previous working day (§5). */
+  restIssues: number
+  /** Days with work on a Sunday or a public holiday (§9). */
+  restDayWork: number
 }
 
 /** ts rounded to the nearest `step` minutes of local time. */
@@ -96,6 +104,7 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 export function buildMonthReport(o: {
   year: number
   month: number
+  /** The month's sessions, and the day before it (for rest periods across the month's start). */
   sessions: Session[]
   /** Daily targets from the monthly hours (see makeTargets). */
   targets: Targets
@@ -105,6 +114,8 @@ export function buildMonthReport(o: {
   projects: Project[]
   balanceAtEnd: number
   now: number
+  /** Public holidays, for the §9 flags; without it only Sundays are flagged. */
+  isHoliday?: (date: string) => boolean
 }): MonthReport {
   const first = `${o.year}-${pad(o.month + 1)}-01`
   const next = dateKey(new Date(o.year, o.month + 1, 1).getTime())
@@ -116,6 +127,10 @@ export function buildMonthReport(o: {
   const days: ReportDay[] = []
   const step = o.settings.exportRoundMin ?? 0
   let monthTargetMin = 0
+  // The other ArbZG checks, on the exact times like the break check. Only with the rules on.
+  const rules = !!o.settings.breakRules
+  const rest = new Map(rules ? restViolations(o.sessions, MIN_REST_MIN, o.now).map((v) => [v.date, v]) : [])
+  const restDays = new Map(rules ? sundayWorkDays(o.sessions, o.isHoliday, o.now).map((x) => [x.date, x.kind]) : [])
 
   for (let d = first; d < next; d = addDays(d, 1)) {
     const a = startOfDay(d)
@@ -158,7 +173,9 @@ export function buildMonthReport(o: {
       future,
       breakMin: check.breakMin,
       deductedMin,
-      breakIssue: o.settings.breakRules && !future ? breakIssueText(check) : null
+      breakIssue: o.settings.breakRules && !future ? breakIssueText(check) : null,
+      restIssue: !future && rest.has(d) ? `Only ${formatDuration(rest.get(d)!.restMin)} h rest before` : null,
+      restDayWork: !future ? (restDays.get(d) ?? null) : null
     })
   }
 
@@ -181,7 +198,9 @@ export function buildMonthReport(o: {
     balanceAtEnd: o.balanceAtEnd,
     generatedAt: o.now,
     roundMin: step,
-    breakIssues: days.filter((d) => d.breakIssue).length
+    breakIssues: days.filter((d) => d.breakIssue).length,
+    restIssues: days.filter((d) => d.restIssue).length,
+    restDayWork: days.filter((d) => d.restDayWork).length
   }
 }
 

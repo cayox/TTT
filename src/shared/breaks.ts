@@ -5,6 +5,7 @@ import { union, type Interval } from './intervals'
  * - §4: more than 6 h of work needs 30 min of breaks, more than 9 h needs 45 min;
  *   only breaks of at least 15 min count, and no one works more than 6 h in a row without one.
  * - §3: no more than 10 h of work a day.
+ * - §5: 11 h of rest between working days (restViolations); §9: Sunday and holiday work (sundayWorkDays).
  */
 export const BREAK_MIN_CHUNK = 15
 export const MAX_STRETCH_MIN = 6 * 60
@@ -73,4 +74,100 @@ export function breakDeduction(workedMin: number, breakMin: number): number {
   if (workedMin > 9 * 60) return Math.min(need45, Math.max(need30, workedMin - 9 * 60))
   if (workedMin > 6 * 60) return Math.min(need30, workedMin - 6 * 60)
   return 0
+}
+
+/** §5: at least 11 h of rest between one working day's end and the next day's start. */
+export const MIN_REST_MIN = 11 * 60
+
+/** Anything with a start and an end; a null end is still running and lasts until `now`. */
+export interface WorkSpan {
+  startTs: number
+  endTs: number | null
+}
+
+export interface RestViolation {
+  /** The later day (local 'YYYY-MM-DD'), whose start came too soon. */
+  date: string
+  /** Rest between the two days, in minutes. */
+  restMin: number
+  /** Previous day's last end and this day's first start, epoch ms. */
+  from: number
+  to: number
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+// Local copy of time.ts's dateKey: time.ts imports this module, so importing it back would be a cycle.
+const dayKey = (ts: number): string => {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+
+/**
+ * §5 rest periods shorter than minRestMinutes between consecutive working days. A day's work is
+ * everything that started on it, so a shift past midnight still ends that day (gaps inside one
+ * day are breaks, not rest). Days without work in between simply make the gap longer.
+ */
+export function restViolations(sessions: WorkSpan[], minRestMinutes = MIN_REST_MIN, now = Date.now()): RestViolation[] {
+  const days = new Map<string, { first: number; last: number }>()
+  for (const s of sessions) {
+    const end = s.endTs ?? now
+    if (end <= s.startTs) continue
+    const k = dayKey(s.startTs)
+    const d = days.get(k)
+    if (!d) days.set(k, { first: s.startTs, last: end })
+    else ((d.first = Math.min(d.first, s.startTs)), (d.last = Math.max(d.last, end)))
+  }
+  const sorted = [...days.entries()].sort((a, b) => a[1].first - b[1].first)
+  const out: RestViolation[] = []
+  for (let i = 1; i < sorted.length; i++) {
+    const from = sorted[i - 1][1].last
+    const to = sorted[i][1].first
+    const restMin = Math.max(0, (to - from) / 60000)
+    if (restMin < minRestMinutes) out.push({ date: sorted[i][0], restMin, from, to })
+  }
+  return out
+}
+
+/** Sunday for a local 'YYYY-MM-DD'. */
+export function isSunday(date: string): boolean {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, m - 1, d).getDay() === 0
+}
+
+export interface SundayWork {
+  date: string
+  /** 'holiday' wins when a public holiday falls on a Sunday. */
+  kind: 'sunday' | 'holiday'
+  /** Minutes worked on that day. */
+  workedMin: number
+}
+
+/**
+ * §9/§10: days with work on a Sunday or a public holiday (pass isHoliday for holidays). Work is
+ * split at local midnight, so an evening shift running into Sunday counts for Sunday too.
+ */
+export function sundayWorkDays(sessions: WorkSpan[], isHoliday?: (date: string) => boolean, now = Date.now()): SundayWork[] {
+  const raw = new Map<string, Interval[]>()
+  for (const s of sessions) {
+    const end = s.endTs ?? now
+    let a = s.startTs
+    while (a < end) {
+      const d = new Date(a)
+      const b = Math.min(end, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime())
+      const k = dayKey(a)
+      if (isSunday(k) || isHoliday?.(k)) {
+        const list = raw.get(k) ?? []
+        list.push({ a, b })
+        raw.set(k, list)
+      }
+      a = b
+    }
+  }
+  return [...raw.entries()]
+    .map(([date, list]): SundayWork => ({
+      date,
+      kind: isHoliday?.(date) ? 'holiday' : 'sunday',
+      workedMin: union(list).reduce((n, x) => n + (x.b - x.a), 0) / 60000
+    }))
+    .sort((x, y) => (x.date < y.date ? -1 : 1))
 }

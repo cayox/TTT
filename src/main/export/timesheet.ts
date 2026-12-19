@@ -31,7 +31,9 @@ function dayRow(d: ReportDay): string {
   const flags = [
     d.deductedMin > 0 ? `<span class="tag">${Math.round(d.deductedMin)} min break deducted</span>` : '',
     d.pendingMin > 0 ? `<span class="tag">in progress, ${formatDuration(d.pendingMin)} to go</span>` : '',
-    d.breakIssue ? `<span class="tag warn">${esc(d.breakIssue)}</span>` : ''
+    d.breakIssue ? `<span class="tag warn">${esc(d.breakIssue)}</span>` : '',
+    d.restIssue ? `<span class="tag warn">${esc(d.restIssue)}</span>` : '',
+    d.restDayWork ? `<span class="tag warn">${d.restDayWork === 'sunday' ? 'Sunday work' : 'Holiday work'}</span>` : ''
   ].join('')
   return `<tr class="${quiet ? 'quiet' : ''} ${d.weekday >= 5 ? 'weekend' : ''}">
     <td class="day">${dayLabel(d)}</td>
@@ -124,6 +126,8 @@ export function timesheetHtml(r: MonthReport): string {
     r.roundMin > 1 ? ` Times are rounded to ${r.roundMin} minutes; the balance counts this month's rounded times and earlier months exactly.` : ''
   }${
     r.pendingMin > 0 ? ` Today is still in progress: its ${formatDuration(r.pendingMin)} still to go are not counted in +/− and Balance yet.` : ''
-  }${r.breakIssues ? ` ${r.breakIssues} ${r.breakIssues === 1 ? 'day does' : 'days do'} not meet the break rules of the German Working Hours Act (ArbZG §3, §4).` : ''} Created with TTT, the Time Tracking Tool.</footer>
+  }${r.breakIssues ? ` ${r.breakIssues} ${r.breakIssues === 1 ? 'day does' : 'days do'} not meet the break rules of the German Working Hours Act (ArbZG §3, §4).` : ''}${
+    r.restIssues ? ` ${r.restIssues} ${r.restIssues === 1 ? 'day starts' : 'days start'} with less than 11 h rest (ArbZG §5).` : ''
+  }${r.restDayWork ? ` ${r.restDayWork} ${r.restDayWork === 1 ? 'day has' : 'days have'} work on a Sunday or public holiday (ArbZG §9).` : ''} Created with TTT, the Time Tracking Tool.</footer>
 </body></html>`
 }

@@ -40,7 +40,7 @@ import { createDataTools, backupDirFor } from './data'
 import { initLog, logFile, logLine, logRepeated, recentLog } from './log'
 import { createNotifier } from './notify'
 import { createAwayWatcher, type AwayChoice } from './away'
-import { dueReminders } from './coach'
+import { dueReminders, restReminder } from './coach'
 import { suggestProject } from '@shared/suggest'
 import { missingDays } from '@shared/missing'
 import { roundToStep } from '@shared/slots'
@@ -517,7 +517,11 @@ async function start(): Promise<void> {
     const work = workByDay(sessions, now)[today] ?? []
     const { expectedMin, credited } = targetsFor(today, today)(today)
     const countedMin = workedMinutesByDay(sessions, now, settings)[today] ?? 0
-    for (const rem of dueReminders({ now, work, running: true, expectedMin, credited, breakRules: settings.breakRules, countedMin })) {
+    const due = dueReminders({ now, work, running: true, expectedMin, credited, breakRules: settings.breakRules, countedMin })
+    // §5: started too soon after the previous working day (checked here, so every way of starting is covered).
+    const rest = settings.breakRules ? restReminder(cur, r.sessions.list(cur.startTs - 864e5, cur.startTs)) : null
+    if (rest) due.push(rest)
+    for (const rem of due) {
       const k = `notified:${rem.key}`
       if (sent.get(k) === today || meta.get(k) === startOfDay(now)) continue
       sent.set(k, today)

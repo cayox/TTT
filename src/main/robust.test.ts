@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAwayWatcher, type AwayDeps } from './away'
-import { currentStretch, dueReminders } from './coach'
+import { currentStretch, dueReminders, restReminder } from './coach'
 import { parseTttUrl } from './url'
 import { openDb } from './db'
 import { createRepos } from './db/repos'
@@ -148,6 +148,64 @@ describe('coach', () => {
       )
     ).toEqual(['target'])
     expect(dueReminders({ now: at(17), work: [{ a: at(8), b: at(17) }], running: false, expectedMin: 480, credited: false, breakRules: true })).toEqual([])
+  })
+  it('warns 15 min before 6 h and 9 h while the required break is missing', () => {
+    const keys = (work: { a: number; b: number }[], now: number) =>
+      dueReminders({ now, work, running: true, expectedMin: 0, credited: false, breakRules: true }).map((r) => r.key)
+    // 20 min break: counts, but is not the 30 min that 6 h need.
+    const w30 = (end: number) => [
+      { a: at(8), b: at(11) },
+      { a: at(11, 20), b: end }
+    ]
+    expect(keys(w30(at(14, 0)), at(14, 0))).toEqual([]) // 5:40 worked
+    expect(keys(w30(at(14, 10)), at(14, 10))).toEqual(['b30soon']) // 5:50
+    expect(dueReminders({ now: at(14, 10), work: w30(at(14, 10)), running: true, expectedMin: 0, credited: false, breakRules: true })[0].title).toBe(
+      'Break due in 10 minutes'
+    )
+    expect(keys(w30(at(14, 25)), at(14, 25))).toEqual(['b30']) // 6:05: the at-threshold one
+    // No counted break at all: the stretch reminder covers the heads-up.
+    expect(keys([{ a: at(8), b: at(13, 50) }], at(13, 50))).toEqual(['stretch'])
+    // 30 min taken: none before 6 h; 8:50 worked with only 30 min: heads-up for 45.
+    const w45 = (end: number) => [
+      { a: at(7), b: at(11) },
+      { a: at(11, 30), b: end }
+    ]
+    expect(keys(w45(at(16, 20)), at(16, 20))).toEqual(['b45soon'])
+    expect(keys(w45(at(16, 35)), at(16, 35))).toEqual(['b45'])
+    // 45 min taken: nothing due before 9 h.
+    expect(
+      keys(
+        [
+          { a: at(7), b: at(11) },
+          { a: at(11, 45), b: at(16, 35) }
+        ],
+        at(16, 35)
+      )
+    ).toEqual([])
+    // 15 min before the 10 h limit (9:45 worked, breaks done).
+    const w10 = (end: number) => [
+      { a: at(7), b: at(11) },
+      { a: at(11, 45), b: end }
+    ]
+    expect(keys(w10(at(17, 25)), at(17, 25))).toEqual([])
+    expect(keys(w10(at(17, 30)), at(17, 30))).toEqual(['max'])
+  })
+  it('flags a start less than 11 h after the previous working day ended', () => {
+    // Local times: the rule depends on local days.
+    const day = new Date(2026, 10, 3).getTime()
+    const lt = (h: number): number => day + h * H
+    const run = (startTs: number) => ({ startTs, endTs: null })
+    const yesterday = { startTs: lt(-24 + 14), endTs: lt(-24 + 22) }
+    const r = restReminder(run(lt(7)), [yesterday])
+    expect(r?.key).toBe('rest')
+    expect(r?.body).toMatch(/^Only 9 ?h.* since you stopped yesterday\. The law asks for 11 hours of rest between working days\.$/)
+    expect(restReminder(run(lt(9)), [yesterday])).toBeNull() // exactly 11 h
+    // Resuming after lunch is not a new day.
+    expect(restReminder(run(lt(13)), [yesterday, { startTs: lt(7), endTs: lt(12) }])).toBeNull()
+    // A late shift past midnight: stopped at 2:00 today.
+    const r2 = restReminder(run(lt(8)), [{ startTs: lt(-24 + 20), endTs: lt(2) }])
+    expect(r2?.body).toMatch(/^Only 6 ?h.* since you stopped at /)
+    expect(restReminder(run(lt(8)), [])).toBeNull()
   })
 })
 

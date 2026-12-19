@@ -56,6 +56,38 @@ describe('buildMonthReport', () => {
   })
 })
 
+describe('buildMonthReport ArbZG flags', () => {
+  const sessions = [s(1, t(1, 13), t(1, 22)), s(2, t(2, 7), t(2, 15)), s(3, t(6, 12), t(6, 14)), s(4, t(5, 21), t(6, 1))]
+  const report = (breakRules: boolean, isHoliday?: (d: string) => boolean) =>
+    buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions,
+      targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: [],
+      settings: { ...DEFAULT_SETTINGS, exportName: '', breakRules },
+      projects,
+      balanceAtEnd: 0,
+      now: t(19, 18),
+      isHoliday
+    })
+  it('flags short rest periods and Sunday work with the rules on', () => {
+    const r = report(true)
+    // 22:00 to 7:00 is 9 h of rest.
+    expect(r.days[1].restIssue).toBe('Only 9:00 h rest before')
+    expect(r.days.filter((d) => d.restIssue).map((d) => d.date)).toEqual(['2026-09-02'])
+    // Sunday the 6th: from the Saturday shift past midnight and 12–14 (exactly 11 h of rest after it).
+    expect(r.days[5]).toMatchObject({ date: '2026-09-06', restDayWork: 'sunday' })
+    expect(r).toMatchObject({ restIssues: 1, restDayWork: 1 })
+    expect(report(true, (d) => d === '2026-09-02').days[1].restDayWork).toBe('holiday')
+  })
+  it('flags nothing with the rules off', () => {
+    const r = report(false)
+    expect(r).toMatchObject({ restIssues: 0, restDayWork: 0 })
+    expect(r.days.every((d) => d.restIssue === null && d.restDayWork === null)).toBe(true)
+  })
+})
+
 describe('buildMonthReport today', () => {
   it('leaves today out of +/− until its target is met, like the running balance', () => {
     // Tuesday 15th 8:00 worked (0), Wednesday 16th is today with 3 h of 8 h so far.
