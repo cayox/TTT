@@ -76,6 +76,36 @@ export function breakDeduction(workedMin: number, breakMin: number): number {
   return 0
 }
 
+export interface FinishInput {
+  now: number
+  /** Today's work as tracked (union of the sessions), in minutes. */
+  rawMin: number
+  /** Breaks of at least 15 min taken today, in minutes. */
+  breakMin: number
+  /** Today's counted time: tracked time less a deducted break, before crediting a day off. */
+  countedMin: number
+  expectedMin: number
+  credited: boolean
+  /** The break rules (ArbZG) or break deduction are on: either way the day's break has to fit in. */
+  breaks: boolean
+}
+
+/**
+ * When today's target is reached ("Finish around"). Worked out on the time as tracked, since taking
+ * the break the full day needs is what keeps a deduction away: the target less the tracked time,
+ * plus the break the full day still needs. 5:00 worked of 8:00 with no break means 3:00 more and a
+ * 30 min break, not 3:00 and then a deduction of 30 min. When the tracked time covers the target
+ * already and only a deduction keeps the counted time short, working on until it is there
+ * finishes the day. Null when the target is met, there is none, or the day off is credited.
+ */
+export function finishPlan(o: FinishInput): { at: number; breakMin: number } | null {
+  if (o.credited || o.expectedMin <= 0 || o.countedMin >= o.expectedMin) return null
+  const more = o.expectedMin - o.rawMin
+  if (more <= 0) return { at: o.now + (o.expectedMin - o.countedMin) * 60000, breakMin: 0 }
+  const breakMin = o.breaks ? Math.max(0, requiredBreak(o.expectedMin) - o.breakMin) : 0
+  return { at: o.now + (more + breakMin) * 60000, breakMin }
+}
+
 /** §5: at least 11 h of rest between one working day's end and the next day's start. */
 export const MIN_REST_MIN = 11 * 60
 

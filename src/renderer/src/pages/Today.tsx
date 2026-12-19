@@ -28,7 +28,7 @@ import { formatClock, formatDelta, formatDuration, formatDurationLong } from '..
 import { flexNow, projectsWithoutHours, type MonthHours } from '../../../shared/hours'
 import { nextSlot } from '../../../shared/slots'
 import { unionLength } from '../../../shared/intervals'
-import { checkBreaks, requiredBreak } from '../../../shared/breaks'
+import { checkBreaks, finishPlan } from '../../../shared/breaks'
 import { breakIssueText } from '../../../shared/report'
 import { openDayInHistory, openSettings } from '../lib/nav'
 import { resolveDefault } from '../lib/tracker'
@@ -157,8 +157,17 @@ export function TodayPage() {
     const counted = workedMin - deducted
     const effective = credited ? Math.max(counted, expectedMin) : counted
     const remaining = expectedMin - effective
-    // Break still to take before you can leave: what the full day will require, less what you had.
-    const breakAhead = data.settings.breakRules && remaining > 0 && !credited ? Math.max(0, requiredBreak(workedMin + remaining) - breaks.breakMin) : 0
+    // When you can leave, on the time as tracked: taking the break the full day needs undoes a deduction.
+    const plan = finishPlan({
+      now,
+      rawMin: workedMin,
+      breakMin: breaks.breakMin,
+      countedMin: counted,
+      expectedMin,
+      credited,
+      breaks: data.settings.breakRules || data.settings.deductBreaks
+    })
+    const breakAhead = plan?.breakMin ?? 0
     const week = rangeStats('7d', sessions, target, data.settings, now, null).days
     const wIdx = (weekdayIndex(today) - data.settings.weekStart + 7) % 7
     const weekDays: DayStat[] = week.slice(week.length - 1 - wIdx)
@@ -167,13 +176,28 @@ export function TodayPage() {
     // The balance from the main process, moved along with today: it only adds once today's target is met.
     const fetchedToday = rangeStats('7d', data.sessions, target, data.settings, data.fetchedAt, null).days.at(-1)?.deltaMin ?? 0
     const balance = liveBalance(data.balance, fetchedToday, week.at(-1)?.deltaMin ?? 0)
-    return { workedMs, workedMin, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead, balance }
+    return {
+      workedMs,
+      workedMin,
+      effective,
+      expectedMin,
+      remaining,
+      weekDays,
+      list,
+      ov,
+      byProject,
+      breaks,
+      deducted,
+      breakAhead,
+      finishAt: plan?.at ?? null,
+      balance
+    }
   }, [data, now, today, current])
 
   if (!data || !view || stale) return <Skeleton />
 
   const running = !!current
-  const { workedMs, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead } = view
+  const { workedMs, effective, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead, finishAt } = view
   const { projects, projectById, nextProjectId, chooseProject, suggestedProjectId } = tracker
   const usual =
     !current && suggestedProjectId !== null && suggestedProjectId === nextProjectId && suggestedProjectId !== resolveDefault(projects, data.settings)
@@ -181,9 +205,14 @@ export function TodayPage() {
   const noTarget = expectedMin === 0
   const secs = Math.floor(workedMs / 1000)
   const clock = `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`
-  const progress = expectedMin > 0 ? view.workedMin / expectedMin : 0
-  // With the break rules on, the finish time leaves room for the break that is still due.
-  const finishAt = remaining > 0 ? now + (remaining + breakAhead) * 60000 : null
+  // The ring fills with the counted time, like the status line: a deducted break holds it back.
+  const progress = expectedMin > 0 ? effective / expectedMin : 0
+  const ringCaption =
+    deducted > 0
+      ? `${formatDuration(effective)} counted${expectedMin > 0 ? ` of ${formatDuration(expectedMin)}` : ''}`
+      : expectedMin > 0
+        ? `of ${formatDuration(expectedMin)} expected`
+        : 'worked today'
   const finish = finishAt !== null && (running || list.length > 0) ? formatClock(finishAt) : null
   const finishHint = [!running && 'if you start now', breakAhead > 0 && `incl. ${Math.round(breakAhead)} min break`].filter(Boolean).join(', ') || undefined
   const issue = data.settings.breakRules ? breakIssueText(breaks) : null
@@ -219,7 +248,7 @@ export function TodayPage() {
           <ProgressRing value={progress} size={248} thickness={12} tone={over ? 'over' : 'accent'} live={running} label="Progress toward today's expected time">
             <div className="flex flex-col items-center gap-1.5">
               <span className="font-display text-[46px] font-semibold leading-none tracking-tight">{clock}</span>
-              <span className="tnum text-xs text-muted">{expectedMin > 0 ? `of ${formatDuration(expectedMin)} expected` : 'worked today'}</span>
+              <span className="tnum text-xs text-muted">{ringCaption}</span>
             </div>
           </ProgressRing>
           <div className="flex items-center gap-2">
