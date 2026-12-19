@@ -54,6 +54,12 @@ export function createUpdater(d: UpdaterDeps): Updater {
    * when it is done, and quitting (which is what lets the script start) must not.
    */
   let handedOff = false
+  /**
+   * Set from the first click on "Install and restart" until it fails. A second click (or a second
+   * window) must not start a second script: two of them racing over the same bundle and backup can
+   * leave no app at all.
+   */
+  let installing = false
   let s: UpdateState = {
     phase: 'idle',
     currentVersion: d.currentVersion,
@@ -117,7 +123,7 @@ export function createUpdater(d: UpdaterDeps): Updater {
     if (!release.asset.sha256)
       return set({ phase: 'error', error: 'GitHub lists no checksum for this download, so it cannot be verified. Download it from the release page instead.' })
     if (!s.canInstall) return set({ phase: 'error', error: 'TTT can only update itself from a folder it can write to, such as Applications' })
-    if (s.phase === 'downloading') return s
+    if (s.phase === 'downloading' || installing) return s
     set({ phase: 'downloading', progress: 0, error: null })
     const ctrl = new AbortController()
     downloading = ctrl
@@ -152,15 +158,20 @@ export function createUpdater(d: UpdaterDeps): Updater {
   }
 
   const install = async (): Promise<void> => {
+    // Claimed before the first await, so a call that arrives meanwhile finds it taken.
+    if (installing || handedOff) return
+    installing = true
     const target = appBundlePath()
     const version = stagedVersion
     if (!staged || !dir || !target || !version || !existsSync(staged)) {
+      installing = false
       set({ phase: 'error', error: 'The update is no longer ready to install' })
       return
     }
     try {
       await installAndRestart({ staged, target, version, scriptPath: join(dir, 'install.sh'), logDir: d.logDir })
     } catch (e) {
+      installing = false
       set({ phase: 'error', error: `Could not start the install: ${message(e)}` })
       return
     }

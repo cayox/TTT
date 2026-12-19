@@ -249,6 +249,36 @@ describe('install', () => {
     expect(updater.state().error).toMatch(/disk full/)
   })
 
+  it('starts only one install script however often it is asked', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    let started: () => void = () => undefined
+    installAndRestart.mockImplementationOnce(() => new Promise<void>((r) => (started = r)))
+    const { updater, quit } = setup()
+    await updater.check(true)
+    await updater.download()
+    // A double click: the second call arrives while the first is still writing the script.
+    const first = updater.install()
+    await updater.install()
+    started()
+    await first
+    await updater.install()
+    expect(installAndRestart).toHaveBeenCalledTimes(1)
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('can try again after the install failed to start', async () => {
+    fetchReleases.mockResolvedValue([release('v1.1.0')])
+    installAndRestart.mockRejectedValueOnce(new Error('disk full'))
+    const { updater, quit } = setup()
+    await updater.check(true)
+    await updater.download()
+    await updater.install()
+    await updater.download()
+    await updater.install()
+    expect(installAndRestart).toHaveBeenCalledTimes(2)
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
   it('does nothing when no download is ready', async () => {
     const { updater, quit } = setup()
     await updater.install()

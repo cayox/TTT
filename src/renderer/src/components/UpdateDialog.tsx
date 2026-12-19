@@ -18,6 +18,8 @@ function bytes(n: number): string {
 export function UpdateDialog() {
   const { state, download, install, skip, dismiss } = useUpdates()
   const [open, setOpen] = useState(false)
+  /** Clicked "Install and restart": TTT is about to quit, and a second click must not start a second install. */
+  const [installing, setInstalling] = useState(false)
 
   useEffect(() => {
     const show = (): void => setOpen(true)
@@ -36,6 +38,12 @@ export function UpdateDialog() {
     announced.current = version
     setOpen(true)
   }, [offered, version, state?.skipped])
+
+  // A failed install leaves 'ready' (for 'error'), so the next download can be installed again.
+  const currentPhase = state?.phase
+  useEffect(() => {
+    if (currentPhase !== 'ready') setInstalling(false)
+  }, [currentPhase])
 
   if (!state || !release) return null
   const { phase, progress, canInstall } = state
@@ -78,8 +86,17 @@ export function UpdateDialog() {
             Later
           </Button>
           {phase === 'ready' ? (
-            <Button variant="primary" size="sm" icon={<ArrowClockwise size={13} />} onClick={() => void install()}>
-              Install and restart
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<ArrowClockwise size={13} />}
+              disabled={installing}
+              onClick={() => {
+                setInstalling(true)
+                void install()
+              }}
+            >
+              {installing ? 'Restarting…' : 'Install and restart'}
             </Button>
           ) : (
             <Button
