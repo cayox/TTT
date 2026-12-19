@@ -150,7 +150,7 @@ git push origin main v0.7.0-beta.1
 
 Builds that are not tagged get a development version that sorts just above the release they grew from (`0.7.0-beta.1.dev.<run>`, or `0.7.1-0.dev.<run>` after a final `0.7.0`), so the in-app updater never offers them older code. Tags with a suffix such as `-beta.1` are published as pre-releases, and only reach people who already run a pre-release.
 
-The release description comes from `CHANGELOG.md`. Changes collect under `## [Unreleased]`; before tagging, rename that heading to the version:
+The release description comes from `CHANGELOG.md`. Changes collect under `## [Unreleased]`; before tagging, rename that heading to the version and add its release link to the list above the first entry:
 
 ```markdown
 ## [0.7.0-beta.1] - 2027-01-15

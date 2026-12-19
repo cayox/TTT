@@ -5,6 +5,16 @@ What changed in each release. TTT shows the entries newer than your version befo
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+<!-- Release links live up here, not at the bottom, so they never become part of the oldest entry. -->
+
+[0.6.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.6.0-beta.1
+[0.5.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.5.0-beta.1
+[0.4.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.4.0-beta.1
+[0.3.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.3.0-beta.1
+[0.2.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.2.0-beta.1
+[0.1.0-beta.2]: https://github.com/cayox/TTT/releases/tag/v0.1.0-beta.2
+[0.1.0-beta.1]: https://github.com/cayox/TTT/releases/tag/v0.1.0-beta.1
+
 ## [Unreleased]
 
 ### Added
