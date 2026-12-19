@@ -729,6 +729,7 @@ async function start(): Promise<void> {
       'export:copyText': (y, m) => exporter.copyText(y, m),
       'export:openWhatsapp': (y, m) => exporter.openWhatsapp(y, m),
       'export:csv': (y, m) => exporter.csv(mainWin(), y, m),
+      'export:csvDaily': (y, m) => exporter.csvDaily(mainWin(), y, m),
       'export:ics': (y, m) => exporter.ics(mainWin(), y, m),
       'export:openLast': () => exporter.openLast(),
       'export:revealLast': () => exporter.revealLast(),

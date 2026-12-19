@@ -88,3 +88,34 @@ describe('timesheet with a night shift and break deduction', () => {
       expect(text).toContain(exportRoundMin ? 'Wed 30  22:00–00:00   1:30' : 'Wed 30  22:03–00:00   1:27')
     })
 })
+
+describe('timesheet rounded in the employer’s favour', () => {
+  it('moves the balance by the same rounded times and lists the days as CSV', () => {
+    const r = createRepos(openDb(':memory:'))
+    // From 1 September on, so the balance at month end is this month's alone.
+    for (const d of [1, 2, 3]) r.sessions.add({ startTs: at(d, 8, 20), endTs: at(d, 16, 5), source: 'manual' })
+    r.overrides.set({ date: '2026-09-04', kind: 'vacation', expectedMinutes: null })
+    r.settings.set({ exportRoundMin: 15, exportRounding: 'employer', csvFormat: 'semicolon' })
+    const exporter = createExporter(r, () => {
+      const overrides = r.overrides.list('2026-01-01', '2026-12-31')
+      return {
+        first: r.sessions.firstStart(),
+        overrides,
+        targets: makeTargets({ schedule: r.schedule.get(), overrides, settings: r.settings.get(), monthlyMin: 0 }),
+        sessions: r.sessions.list(0, Date.now())
+      }
+    })
+    const text = exporter.copyText(2026, 8)
+    // 08:20–16:05 is 7:45 exactly; 08:30–16:00 = 7:30 on the sheet, three times −0:30 = −1:30.
+    expect(text).toContain('Tue 01  08:30–16:00   7:30   −0:30')
+    expect(text).toContain('_Times rounded to 15 minutes (start up, end down)._')
+    expect(/\*This month:\* (\S+)/.exec(text)![1]).toBe(/\*Balance:\* (\S+)/.exec(text)![1])
+    const rows = exporter.dailyCsvText(2026, 8).trimEnd().split('\r\n')
+    expect(rows[1]).toBe('2026-09-01;Tue;;08:30;16:00;0;450;480;-30;7,50')
+    expect(rows[4]).toBe('2026-09-04;Fri;Vacation;;;0;480;480;0;8,00')
+    const total = rows[rows.length - 1].split(';')
+    expect(total[0]).toBe('Total')
+    // The difference column adds up to "This month" on the sheet.
+    expect(Number(total[8])).toBe(rows.slice(1, -1).reduce((a, l) => a + Number(l.split(';')[8]), 0))
+  })
+})

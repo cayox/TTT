@@ -108,6 +108,7 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
     })
   }
   const csv = (): Promise<void> => act(async () => saved('Sessions saved as CSV', await window.api['export:csv'](year, month)))
+  const csvDaily = (): Promise<void> => act(async () => saved('Days saved as CSV', await window.api['export:csvDaily'](year, month)))
   const ics = (): Promise<void> => act(async () => saved('Calendar file saved', await window.api['export:ics'](year, month)))
   const copy = (): Promise<void> =>
     act(async () => {
@@ -153,6 +154,12 @@ export function ExportMenu({ year, month, label }: { year: number; month: number
           <p className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-faint">{label}</p>
           <Item icon={<FilePdf size={17} />} title="Timesheet PDF…" hint="A4 with daily times, totals and signature lines" onClick={() => void pdf()} />
           <Item icon={<FileCsv size={17} />} title="Sessions as CSV…" hint="One row per session, for Excel or Numbers" onClick={() => void csv()} />
+          <Item
+            icon={<FileCsv size={17} />}
+            title="Daily summary as CSV…"
+            hint="One row per day: worked, break, target, difference"
+            onClick={() => void csvDaily()}
+          />
           <Item icon={<CalendarPlus size={17} />} title="Calendar file…" hint="Sessions as events (.ics) for Calendar or Outlook" onClick={() => void ics()} />
           <Item icon={<Copy size={17} />} title="Copy for WhatsApp" hint="Formatted summary, ready to paste into a chat" onClick={() => void copy()} />
           <Item

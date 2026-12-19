@@ -150,6 +150,13 @@ export interface Settings {
   notifications: NotificationSettings
   /** Round session times on exports to this many minutes; 0 = exact. */
   exportRoundMin: number
+  /**
+   * How exportRoundMin rounds: 'nearest' moves start and end to the nearest step; 'employer'
+   * rounds the start up and the end down, so a sheet never shows more than was worked.
+   */
+  exportRounding: ExportRounding
+  /** CSV exports: 'comma' (comma between fields, decimal point) or 'semicolon' (semicolon and decimal comma, for Excel set to German). */
+  csvFormat: CsvFormat
   /** Start or pause from anywhere; an Electron accelerator, '' = off. */
   globalShortcut: string
 }
@@ -176,6 +183,12 @@ export const GLOBAL_SHORTCUTS: { value: string; label: string }[] = [
 ]
 
 export const EXPORT_ROUNDING = [0, 5, 10, 15, 30] as const
+
+export const EXPORT_ROUNDING_MODES = ['nearest', 'employer'] as const
+export type ExportRounding = (typeof EXPORT_ROUNDING_MODES)[number]
+
+export const CSV_FORMATS = ['comma', 'semicolon'] as const
+export type CsvFormat = (typeof CSV_FORMATS)[number]
 
 /** Minute intervals offered in Settings. */
 export const TIME_STEPS = [1, 5, 10, 15, 30] as const
@@ -206,6 +219,8 @@ export const DEFAULT_SETTINGS: Settings = {
   maxSessionHours: 12,
   notifications: { autoTrack: true, target: true, breaks: true, clockOut: true, forgotten: true },
   exportRoundMin: 0,
+  exportRounding: 'nearest',
+  csvFormat: 'comma',
   globalShortcut: ''
 }
 

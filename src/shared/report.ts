@@ -2,7 +2,7 @@ import { addDays, dateKey, dayBalance, deductionsByDay, shiftsByDay, splitSessio
 import { formatClock, formatDelta, formatDuration } from './format'
 import { MIN_REST_MIN, checkBreaks, restViolations, sundayWorkDays } from './breaks'
 import { exclusiveParts, unionLength } from './intervals'
-import type { DayKind, DayOverride, Project, ProjectColor, Session, Settings } from './types'
+import type { DayKind, DayOverride, Project, ProjectColor, Schedule, Session, Settings } from './types'
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -75,20 +75,25 @@ export interface MonthReport {
   generatedAt: number
   /** Session times were rounded to this many minutes; 0 = exact. */
   roundMin: number
+  /** How they were rounded (see Settings.exportRounding). */
+  rounding: 'nearest' | 'employer'
   /** Days with a break-rule issue. */
   breakIssues: number
   /** Days that start with too little rest after the previous working day (§5). */
   restIssues: number
   /** Days with work on a Sunday or a public holiday (§9). */
   restDayWork: number
+  /** Days marked off on what the weekly schedule has as workdays, per kind (a holiday on a Sunday is no day off). */
+  daysOff: Record<DayKind, number>
 }
 
-/** ts rounded to the nearest `step` minutes of local time. */
-export function roundTs(ts: number, step: number): number {
+/** ts rounded to `step` minutes of local time: to the nearest step, or up or down. */
+export function roundTs(ts: number, step: number, how: 'nearest' | 'up' | 'down' = 'nearest'): number {
   if (step <= 1) return ts
   const day = startOfDay(ts)
   const ms = step * 60000
-  return day + Math.round((ts - day) / ms) * ms
+  const f = how === 'up' ? Math.ceil : how === 'down' ? Math.floor : Math.round
+  return day + f((ts - day) / ms) * ms
 }
 
 /** What a day's break check says, in a few words; null when all is well. */
@@ -114,7 +119,9 @@ export function buildMonthReport(o: {
   targets: Targets
   /** Days off in the month, for their labels. */
   overrides: DayOverride[]
-  settings: Pick<Settings, 'creditKinds' | 'exportName'> & Partial<Pick<Settings, 'deductBreaks' | 'breakRules' | 'exportRoundMin'>>
+  /** The weekly schedule, to count days off only on workdays. */
+  schedule: Schedule
+  settings: Pick<Settings, 'creditKinds' | 'exportName'> & Partial<Pick<Settings, 'deductBreaks' | 'breakRules' | 'exportRoundMin' | 'exportRounding'>>
   projects: Project[]
   balanceAtEnd: number
   now: number
@@ -130,6 +137,7 @@ export function buildMonthReport(o: {
   const byProject = new Map<string | null, number>()
   const days: ReportDay[] = []
   const step = o.settings.exportRoundMin ?? 0
+  const employer = o.settings.exportRounding === 'employer'
   let monthTargetMin = 0
   // The other ArbZG checks, on the exact times like the break check. Only with the rules on.
   const rules = !!o.settings.breakRules
@@ -144,8 +152,9 @@ export function buildMonthReport(o: {
     for (const s of o.sessions) {
       const end = s.endTs ?? o.now
       const running = s.endTs === null && Math.min(end, b) === end
-      const from = roundTs(Math.max(s.startTs, a), step)
-      const to = running ? Math.min(end, b) : roundTs(Math.min(end, b), step)
+      // In the employer's favour: start up, end down, so the sheet never shows more than was worked.
+      const from = roundTs(Math.max(s.startTs, a), step, employer ? 'up' : 'nearest')
+      const to = running ? Math.min(end, b) : roundTs(Math.min(end, b), step, employer ? 'down' : 'nearest')
       if (to <= from) continue
       const project = s.projectId != null ? (names.get(s.projectId) ?? null) : null
       segments.push({ startTs: from, endTs: to, running, project, note: s.note, sessionId: s.id })
@@ -202,6 +211,8 @@ export function buildMonthReport(o: {
   }
 
   const sum = (f: (d: ReportDay) => number): number => days.reduce((acc, d) => acc + f(d), 0)
+  const daysOff: Record<DayKind, number> = { vacation: 0, sick: 0, holiday: 0, custom: 0 }
+  for (const d of days) if (d.kind && (o.schedule[d.weekday] ?? 0) > 0) daysOff[d.kind]++
   return {
     year: o.year,
     month: o.month,
@@ -220,9 +231,11 @@ export function buildMonthReport(o: {
     balanceAtEnd: o.balanceAtEnd,
     generatedAt: o.now,
     roundMin: step,
+    rounding: employer ? 'employer' : 'nearest',
     breakIssues: days.filter((d) => d.breakIssue).length,
     restIssues: days.filter((d) => d.restIssue).length,
-    restDayWork: days.filter((d) => d.restDayWork).length
+    restDayWork: days.filter((d) => d.restDayWork).length,
+    daysOff
   }
 }
 
@@ -259,7 +272,7 @@ export function whatsappText(r: MonthReport): string {
   lines.push(`*Worked:* ${formatDuration(r.countedMin)} of ${formatDuration(r.monthTargetMin)}`)
   lines.push(`*This month:* ${formatDelta(r.deltaMin)}`)
   lines.push(`*Balance:* ${formatDelta(r.balanceAtEnd)}`)
-  if (r.roundMin > 1) lines.push(`_Times rounded to ${r.roundMin} minutes._`)
+  if (r.roundMin > 1) lines.push(`_Times rounded to ${r.roundMin} minutes${r.rounding === 'employer' ? ' (start up, end down)' : ''}._`)
   const named = r.byProject.filter((p) => p.minutes >= 1)
   if (named.length > 1 || (named.length === 1 && named[0].name)) {
     lines.push('')

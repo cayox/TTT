@@ -1,7 +1,7 @@
 import { formatClock } from './format'
 import { dateKey } from './time'
-import type { MonthReport } from './report'
-import { PROJECT_COLORS, type DayOverride, type Project, type Schedule, type Session, type Settings } from './types'
+import { KIND_NAMES, WEEKDAY_SHORT, type MonthReport } from './report'
+import { PROJECT_COLORS, type CsvFormat, type DayOverride, type Project, type Schedule, type Session, type Settings } from './types'
 import { EARLIEST_TS, MAX_SESSION_MS, SLACK_MS, overrideProblem, sessionProblem } from './validate'
 
 /**
@@ -169,45 +169,112 @@ export function parseDump(text: string, now = Date.now()): DataDump {
   return checkDump(text, now).dump
 }
 
+/** How a CSV file separates fields and writes decimals (Settings.csvFormat). */
+export interface CsvStyle {
+  sep: ',' | ';'
+  decimal: '.' | ','
+}
+
+/**
+ * The CSV flavour for a setting: 'comma' is the usual one; 'semicolon' is what Excel expects with
+ * German (and most other European) settings: ';' between fields and a decimal comma.
+ */
+export function csvStyle(format: CsvFormat): CsvStyle {
+  return format === 'semicolon' ? { sep: ';', decimal: ',' } : { sep: ',', decimal: '.' }
+}
+
+const COMMA: CsvStyle = { sep: ',', decimal: '.' }
+
+/** A number already written for the file (e.g. a decimal comma): never taken for a formula. */
+interface Num {
+  num: string
+}
+type Cell = string | number | Num
+
 /**
  * One CSV field, quoted when needed (RFC 4180). Text starting with = + - @ (or a tab or carriage
  * return) gets a leading apostrophe, so a spreadsheet shows it instead of running it as a formula.
  */
-const csv = (v: string | number): string => {
+const csv = (v: Cell, style: CsvStyle): string => {
+  // A decimal comma needs no quotes between semicolons; text is quoted on either separator.
+  if (typeof v === 'object') return v.num.includes(style.sep) ? `"${v.num}"` : v.num
   const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v)
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
-const row = (cells: (string | number)[]): string => cells.map(csv).join(',')
+const row = (cells: Cell[], style: CsvStyle = COMMA): string => cells.map((c) => csv(c, style)).join(style.sep)
+
+/** Minutes as decimal hours with two places, e.g. 7.50 or 7,50 (what payroll spreadsheets add up). */
+export const csvHours = (min: number, style: CsvStyle = COMMA): Num => {
+  const h = (Math.round(min) / 60).toFixed(2)
+  return { num: style.decimal === ',' ? h.replace('.', ',') : h }
+}
 
 /** Every session as CSV, one row each, for spreadsheets. */
-export function sessionsCsv(sessions: Session[], projects: Project[], now: number): string {
+export function sessionsCsv(sessions: Session[], projects: Project[], now: number, style: CsvStyle = COMMA): string {
   const names = new Map(projects.map((p) => [p.id, p.name]))
-  const lines = [row(['Date', 'Start', 'End', 'Minutes', 'Project', 'Note', 'Source'])]
+  const lines = [row(['Date', 'Start', 'End', 'Minutes', 'Project', 'Note', 'Source'], style)]
   for (const s of [...sessions].sort((a, b) => a.startTs - b.startTs)) {
     const end = s.endTs ?? now
     lines.push(
-      row([
-        dateKey(s.startTs),
-        formatClock(s.startTs),
-        s.endTs === null ? '' : `${dateKey(end) !== dateKey(s.startTs) ? `${dateKey(end)} ` : ''}${formatClock(end)}`,
-        Math.round((end - s.startTs) / 60000),
-        s.projectId != null ? (names.get(s.projectId) ?? '') : '',
-        s.note,
-        s.source
-      ])
+      row(
+        [
+          dateKey(s.startTs),
+          formatClock(s.startTs),
+          s.endTs === null ? '' : `${dateKey(end) !== dateKey(s.startTs) ? `${dateKey(end)} ` : ''}${formatClock(end)}`,
+          Math.round((end - s.startTs) / 60000),
+          s.projectId != null ? (names.get(s.projectId) ?? '') : '',
+          s.note,
+          s.source
+        ],
+        style
+      )
     )
   }
   return lines.join('\r\n') + '\r\n'
 }
 
 /** The month's sessions as CSV, split at midnight and rounded like the timesheet. */
-export function reportCsv(r: MonthReport): string {
-  const lines = [row(['Date', 'Start', 'End', 'Minutes', 'Project', 'Note'])]
+export function reportCsv(r: MonthReport, style: CsvStyle = COMMA): string {
+  const lines = [row(['Date', 'Start', 'End', 'Minutes', 'Project', 'Note'], style)]
   for (const d of r.days)
     for (const s of d.segments)
       lines.push(
-        row([d.date, formatClock(s.startTs), s.running ? '' : formatClock(s.endTs), Math.round((s.endTs - s.startTs) / 60000), s.project ?? '', s.note])
+        row([d.date, formatClock(s.startTs), s.running ? '' : formatClock(s.endTs), Math.round((s.endTs - s.startTs) / 60000), s.project ?? '', s.note], style)
       )
+  return lines.join('\r\n') + '\r\n'
+}
+
+/**
+ * The month as one row per day up to today, with the numbers of the PDF timesheet: worked,
+ * break, target and +/- in whole minutes (which add up to the total row exactly) and worked in
+ * decimal hours for payroll (two places per row, so a column sum of those can be a hundredth off
+ * the total). Today, while under its target, shows +/- 0 like the sheet.
+ */
+export function reportDailyCsv(r: MonthReport, style: CsvStyle = COMMA): string {
+  const lines = [row(['Date', 'Weekday', 'Day', 'Start', 'End', 'Break (min)', 'Worked (min)', 'Target (min)', 'Difference (min)', 'Worked (h)'], style)]
+  for (const d of r.days) {
+    if (d.future) continue
+    const first = d.segments[0]
+    const last = d.segments[d.segments.length - 1]
+    lines.push(
+      row(
+        [
+          d.date,
+          WEEKDAY_SHORT[d.weekday],
+          d.kind ? KIND_NAMES[d.kind] : '',
+          first ? formatClock(first.startTs) : '',
+          last && !last.running ? formatClock(last.endTs) : '',
+          Math.round(d.breakMin),
+          d.countedMin,
+          d.expectedMin,
+          d.deltaMin,
+          csvHours(d.countedMin, style)
+        ],
+        style
+      )
+    )
+  }
+  lines.push(row(['Total', '', '', '', '', '', r.countedMin, r.expectedMin, r.deltaMin, csvHours(r.countedMin, style)], style))
   return lines.join('\r\n') + '\r\n'
 }
 

@@ -34,7 +34,7 @@ TTT is a personal tool. It was built for one person's working-time setup (a Germ
 - **Breaks done right.** TTT knows the German working-time rules (30 min of breaks after 6 h, 45 after 9 h, at most 10 h a day, 11 h of rest between working days), reminds you ahead of time, plans the break into your finish time and flags days that miss them, and Sunday work. It can also deduct a missed break, the way payroll does.
 - **No phantom hours.** Away from your Mac for a while, or the lid closed with the timer running? TTT asks when you are back whether that was work. A session left running all night is caught and ended when you were last there.
 - **Smart nudges.** Notifications when your hours are done, a break is due or a planned clock-out is near; workdays you forgot to track; your usual project for this time of day; when you will finish your monthly hours at your current pace.
-- **Export.** A printable A4 timesheet as PDF with signature lines, a short summary for WhatsApp, CSV for spreadsheets or a calendar file. Optional rounding to 5–30 minutes.
+- **Export.** A printable A4 timesheet as PDF with signature lines, a short summary for WhatsApp, CSV for spreadsheets (every session, or one row per day; commas or semicolons) or a calendar file. Optional rounding to 5–30 minutes, to the nearest step or start up and end down.
 - **Private and safe.** Everything is stored locally in SQLite. No account, no server. TTT backs up its database every day, keeps two weeks of backups, and can export or import everything as one JSON file.
 
 ## Screenshots

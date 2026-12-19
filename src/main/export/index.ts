@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Repos } from '../db/repos'
 import { addDays, dateKey, startOfDay, totalBalance, type Targets } from '@shared/time'
 import { buildMonthReport, whatsappText, type MonthReport } from '@shared/report'
-import { reportCsv, reportIcs } from '@shared/data'
+import { csvStyle, reportCsv, reportDailyCsv, reportIcs } from '@shared/data'
 import { timesheetHtml } from './timesheet'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -37,6 +37,7 @@ export function createExporter(
       sessions: r.sessions.list(startOfDay(addDays(first, -7)), startOfDay(addDays(next, 7))),
       targets: all.targets,
       overrides: r.overrides.list(first, addDays(next, -1)),
+      schedule: r.schedule.get(),
       settings,
       projects: r.projects.list(),
       balanceAtEnd,
@@ -92,8 +93,17 @@ export function createExporter(
     async csv(parent: BrowserWindow | null, year: number, month: number): Promise<string | null> {
       const rep = report(year, month)
       // A BOM so Excel reads umlauts in project names and notes correctly.
-      return saveText(parent, 'Export sessions as CSV', `${base(year, month, rep.name)}.csv`, 'csv', '\ufeff' + reportCsv(rep))
+      const text = '\ufeff' + reportCsv(rep, csvStyle(r.settings.get().csvFormat))
+      return saveText(parent, 'Export sessions as CSV', `${base(year, month, rep.name)}.csv`, 'csv', text)
     },
+    /** One row per day with the timesheet's numbers. */
+    async csvDaily(parent: BrowserWindow | null, year: number, month: number): Promise<string | null> {
+      const rep = report(year, month)
+      const text = '\ufeff' + reportDailyCsv(rep, csvStyle(r.settings.get().csvFormat))
+      return saveText(parent, 'Export days as CSV', `${base(year, month, rep.name)} days.csv`, 'csv', text)
+    },
+    /** The CSV text of the days, for tests and the clipboard. */
+    dailyCsvText: (year: number, month: number): string => reportDailyCsv(report(year, month), csvStyle(r.settings.get().csvFormat)),
     async ics(parent: BrowserWindow | null, year: number, month: number): Promise<string | null> {
       const rep = report(year, month)
       return saveText(parent, 'Export to calendar', `${base(year, month, rep.name)}.ics`, 'ics', reportIcs(rep))

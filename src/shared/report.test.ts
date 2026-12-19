@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildMonthReport, whatsappText } from './report'
-import { reportCsv, reportIcs, sessionsCsv } from './data'
+import { csvStyle, reportCsv, reportDailyCsv, reportIcs, sessionsCsv } from './data'
 import { formatDelta, formatDuration } from './format'
 import { workedMinutesByDay } from './time'
 import { DEFAULT_SETTINGS, type Session } from './types'
@@ -30,6 +30,7 @@ function build(sessions: Session[], now = t(19, 18), monthlyMin = 0) {
     sessions,
     targets: makeTargets({ schedule, overrides, settings: DEFAULT_SETTINGS, monthlyMin }),
     overrides,
+    schedule,
     settings: { ...DEFAULT_SETTINGS, exportName: ' Nico Päller ' },
     projects,
     balanceAtEnd: 75,
@@ -65,6 +66,7 @@ describe('buildMonthReport ArbZG flags', () => {
       sessions,
       targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
       overrides: [],
+      schedule,
       settings: { ...DEFAULT_SETTINGS, exportName: '', breakRules },
       projects,
       balanceAtEnd: 0,
@@ -96,6 +98,7 @@ describe('buildMonthReport break deduction per shift', () => {
       sessions,
       targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
       overrides: [],
+      schedule,
       settings: { ...DEFAULT_SETTINGS, exportName: '', deductBreaks: true, breakRules: true, exportRoundMin },
       projects,
       balanceAtEnd: 0,
@@ -192,6 +195,7 @@ describe('report totals', () => {
     sessions,
     targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
     overrides: [],
+    schedule,
     settings: { ...DEFAULT_SETTINGS, exportName: '' },
     projects,
     balanceAtEnd: 0,
@@ -254,6 +258,7 @@ describe('report exports', () => {
       sessions: [s(1, t(1, 8) + 60000, t(1, 8) + 14 * 60000), s(2, t(1, 8) + 2 * 60000, t(1, 8) + 13 * 60000)],
       targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
       overrides: [],
+      schedule,
       settings: { ...DEFAULT_SETTINGS, exportRoundMin: 15 },
       projects,
       balanceAtEnd: 0,
@@ -264,5 +269,104 @@ describe('report exports', () => {
       .filter((l) => l.startsWith('UID:'))
     expect(uids).toHaveLength(2)
     expect(new Set(uids).size).toBe(2)
+  })
+})
+
+describe('employer rounding on exports', () => {
+  const sessions = [s(1, t(1, 8, 20), t(1, 16, 5)), s(2, t(2, 8, 7), t(2, 16, 53))]
+  const make = (exportRounding: 'nearest' | 'employer') =>
+    buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions,
+      targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: [],
+      schedule,
+      settings: { ...DEFAULT_SETTINGS, exportRoundMin: 15, exportRounding },
+      projects,
+      balanceAtEnd: 0,
+      now: t(30, 23)
+    })
+  it('rounds to the nearest step by default', () => {
+    const r = make('nearest')
+    expect(r.rounding).toBe('nearest')
+    // 08:20–16:05 → 08:15–16:00 = 7:45; 08:07–16:53 → 08:00–17:00 = 9:00.
+    expect(r.days[0]).toMatchObject({ countedMin: 465, deltaMin: -15 })
+    expect(r.days[1]).toMatchObject({ countedMin: 540, deltaMin: 60 })
+  })
+  it('rounds the start up and the end down, so a day never shows more than was worked', () => {
+    const r = make('employer')
+    expect(r.rounding).toBe('employer')
+    // 08:20–16:05 → 08:30–16:00 = 7:30; 08:07–16:53 → 08:15–16:45 = 8:30.
+    expect(r.days[0].segments[0]).toMatchObject({ startTs: t(1, 8, 30), endTs: t(1, 16) })
+    expect(r.days[0]).toMatchObject({ countedMin: 450, deltaMin: -30 })
+    expect(r.days[1]).toMatchObject({ countedMin: 510, deltaMin: 30 })
+    expect(r.countedMin).toBe(960)
+  })
+  it('drops a session shorter than one step instead of showing it negative', () => {
+    const r = buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions: [s(1, t(1, 8, 5), t(1, 8, 10))],
+      targets: makeTargets({ schedule, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: [],
+      schedule,
+      settings: { ...DEFAULT_SETTINGS, exportRoundMin: 15, exportRounding: 'employer' },
+      projects,
+      balanceAtEnd: 0,
+      now: t(30, 23)
+    })
+    expect(r.days[0]).toMatchObject({ segments: [], countedMin: 0 })
+  })
+})
+
+describe('days off on the timesheet', () => {
+  it('counts marked days that would have been workdays', () => {
+    const ov = [
+      { date: '2026-09-03', kind: 'vacation' as const, expectedMinutes: null },
+      { date: '2026-09-04', kind: 'vacation' as const, expectedMinutes: null },
+      { date: '2026-09-05', kind: 'vacation' as const, expectedMinutes: null }, // Saturday: not counted
+      { date: '2026-09-08', kind: 'sick' as const, expectedMinutes: null }
+    ]
+    const r = buildMonthReport({
+      year: 2026,
+      month: 8,
+      sessions: [],
+      targets: makeTargets({ schedule, overrides: ov, settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
+      overrides: ov,
+      schedule,
+      settings: DEFAULT_SETTINGS,
+      projects,
+      balanceAtEnd: 0,
+      now: t(30, 23)
+    })
+    expect(r.daysOff).toEqual({ vacation: 2, sick: 1, holiday: 0, custom: 0 })
+  })
+})
+
+describe('CSV styles', () => {
+  it('writes commas and decimal points, or semicolons and decimal commas', () => {
+    expect(csvStyle('comma')).toEqual({ sep: ',', decimal: '.' })
+    expect(csvStyle('semicolon')).toEqual({ sep: ';', decimal: ',' })
+    const csv = sessionsCsv([s(1, t(1, 8), t(1, 9, 30), 2, 'a; b')], projects, 0, csvStyle('semicolon'))
+    expect(csv.split('\r\n')[1]).toBe('2026-09-01;08:00;09:30;90;Client B;"a; b";manual')
+  })
+  it('lists one row per day up to today that adds up to the total', () => {
+    const r = build([s(1, t(1, 9), t(1, 17, 30)), s(2, t(2, 8), t(2, 12)), s(3, t(19, 9), null)], t(19, 13))
+    const rows = reportDailyCsv(r).trimEnd().split('\r\n')
+    expect(rows[0]).toBe('Date,Weekday,Day,Start,End,Break (min),Worked (min),Target (min),Difference (min),Worked (h)')
+    // 1 to 19 September, then the total.
+    expect(rows).toHaveLength(1 + 19 + 1)
+    expect(rows[1]).toBe('2026-09-01,Tue,,09:00,17:30,0,510,480,30,8.50')
+    expect(rows[2]).toBe('2026-09-02,Wed,,08:00,12:00,0,240,480,-240,4.00')
+    expect(rows[3]).toBe('2026-09-03,Thu,Vacation,,,0,480,480,0,8.00')
+    // Saturday the 19th is running: no end yet, and over its target of 0 it counts.
+    expect(rows[19]).toBe('2026-09-19,Sat,,09:00,,0,240,0,240,4.00')
+    const cells = rows.slice(1, -1).map((l) => l.split(','))
+    const total = rows[rows.length - 1].split(',')
+    for (const col of [6, 7, 8]) expect(cells.reduce((a, c) => a + Number(c[col]), 0)).toBe(Number(total[col]))
+    expect(total.slice(0, 1)).toEqual(['Total'])
+    expect(Number(total[8])).toBe(r.deltaMin)
+    expect(reportDailyCsv(r, csvStyle('semicolon')).split('\r\n')[1]).toBe('2026-09-01;Tue;;09:00;17:30;0;510;480;30;8,50')
   })
 })

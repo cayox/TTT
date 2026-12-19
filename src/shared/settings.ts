@@ -1,6 +1,16 @@
 import { normalizeChanges, type HoursChange } from './hours'
 import { TRACK_ROUNDINGS, type TrackRounding } from './slots'
-import { DEFAULT_SETTINGS, EXPORT_ROUNDING, GLOBAL_SHORTCUTS, TIME_STEPS, type DayKind, type Settings, type WorkPlace } from './types'
+import {
+  CSV_FORMATS,
+  DEFAULT_SETTINGS,
+  EXPORT_ROUNDING,
+  EXPORT_ROUNDING_MODES,
+  GLOBAL_SHORTCUTS,
+  TIME_STEPS,
+  type DayKind,
+  type Settings,
+  type WorkPlace
+} from './types'
 
 const KINDS: DayKind[] = ['holiday', 'vacation', 'sick', 'custom']
 type Key = keyof Settings
@@ -83,6 +93,8 @@ const CHECK: { [K in Key]: (v: unknown) => Settings[K] | undefined } = {
     return out
   },
   exportRoundMin: (v) => ((EXPORT_ROUNDING as readonly unknown[]).includes(v) ? (v as number) : undefined),
+  exportRounding: (v) => ((EXPORT_ROUNDING_MODES as readonly unknown[]).includes(v) ? (v as Settings['exportRounding']) : undefined),
+  csvFormat: (v) => ((CSV_FORMATS as readonly unknown[]).includes(v) ? (v as Settings['csvFormat']) : undefined),
   globalShortcut: (v) => (typeof v === 'string' && GLOBAL_SHORTCUTS.some((s) => s.value === v) ? v : undefined)
 }
 

@@ -7,7 +7,7 @@ import { BEFORE_RESTORE, backup, dailyBackup, listBackups } from './db/backup'
 import { replaceAll } from './db/replace'
 import { checkDbFile, stageRestore, swapInRestore } from './db/restore'
 import type { BackupInfo, ImportResult } from '@shared/types'
-import { checkDump, sessionsCsv, type DataDump } from '@shared/data'
+import { checkDump, csvStyle, sessionsCsv, type DataDump } from '@shared/data'
 import { dateKey } from '@shared/time'
 
 /** Full JSON export/import, CSV of everything, and the backup folder. */
@@ -41,7 +41,7 @@ export function createDataTools(o: {
       return o.saveText(parent, 'Export all data', `TTT data ${dateKey(Date.now())}.json`, 'json', JSON.stringify(dump(), null, 2))
     },
     async exportCsv(parent: BrowserWindow | null): Promise<string | null> {
-      const text = '﻿' + sessionsCsv(r.sessions.list(0, Number.MAX_SAFE_INTEGER), r.projects.list(), Date.now())
+      const text = '﻿' + sessionsCsv(r.sessions.list(0, Number.MAX_SAFE_INTEGER), r.projects.list(), Date.now(), csvStyle(r.settings.get().csvFormat))
       return o.saveText(parent, 'Export all sessions as CSV', `TTT sessions ${dateKey(Date.now())}.csv`, 'csv', text)
     },
     /**

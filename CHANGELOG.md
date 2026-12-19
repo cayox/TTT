@@ -11,6 +11,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - More of the German Working Hours Act with the break rules on: a heads-up 15 minutes before 6 and 9 hours of work while the break they need is still missing, a notice when you start less than 11 hours after the previous working day ended, and flags for short rest periods and Sunday work in History and on the timesheet.
 - Plan time off ahead: History goes up to a year into the future, where days can be marked as vacation, sick or a holiday. **Add time off…** marks a whole stretch at once, skipping the days your weekly schedule has off, and one Undo takes it back. Days ahead never count toward a total until they come.
+- **Daily summary as CSV** in the Export menu: one row per day with start, end, break, worked, target and difference, plus a total row that matches the timesheet.
+- Exports can round in the employer's favour: start up, end down (**Settings → Data → Rounding direction**). The timesheet says which rounding it used and lists the month's vacation, sick and holiday days.
+- CSV files can use semicolons and decimal commas, as German Excel expects (**Settings → Data → CSV separator**). Commas stay the default.
 
 ### Changed
 

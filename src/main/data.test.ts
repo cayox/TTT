@@ -83,6 +83,8 @@ function fill(r: Repos): void {
     theme: 'dark',
     exportName: 'N. P.',
     trackRounding: 'nearest',
+    exportRounding: 'employer',
+    csvFormat: 'semicolon',
     projectHours: {
       '1': [
         { from: null, min: 9600 },
@@ -260,5 +262,21 @@ describe('restore', () => {
     expect(await a.tools.restore(null, b.split('/').pop()!)).toBe(false)
     expect(a.db.open).toBe(true)
     expect(electron.app.relaunch).not.toHaveBeenCalled()
+  })
+})
+
+describe('CSV export of all sessions', () => {
+  it('uses semicolons and decimal commas when set, and keeps the BOM', async () => {
+    const a = setup('csv')
+    a.r.sessions.add({ startTs: day(3) + 8 * H, endTs: day(3) + 9.5 * H, source: 'manual', note: 'a, b; c' })
+    await a.tools.exportCsv(null)
+    expect(a.exported().startsWith('\ufeffDate,')).toBe(true)
+    expect(a.exported()).toContain(',90,')
+    a.r.settings.set({ csvFormat: 'semicolon' })
+    await a.tools.exportCsv(null)
+    const rows = a.exported().split('\r\n')
+    expect(rows[0].startsWith('\ufeffDate;')).toBe(true)
+    expect(rows[1]).toContain(';90;')
+    expect(rows[1]).toContain('"a, b; c"')
   })
 })

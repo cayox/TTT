@@ -89,6 +89,8 @@ export interface IpcContract {
   'export:openWhatsapp': [[year: number, month: number], boolean]
   /** The month's sessions as CSV via a save dialog; returns the path, or null if cancelled. */
   'export:csv': [[year: number, month: number], string | null]
+  /** The month as one row per day (worked, break, target, difference) as CSV via a save dialog. */
+  'export:csvDaily': [[year: number, month: number], string | null]
   /** The month's sessions as a calendar file (.ics) via a save dialog. */
   'export:ics': [[year: number, month: number], string | null]
   /** Act on the last saved PDF (main remembers the path; the renderer never passes one). */
@@ -182,6 +184,7 @@ export const CHANNELS: Channel[] = [
   'export:copyText',
   'export:openWhatsapp',
   'export:csv',
+  'export:csvDaily',
   'export:ics',
   'export:openLast',
   'export:revealLast',

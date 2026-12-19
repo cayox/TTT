@@ -99,6 +99,7 @@ export const ARGS: { [C in Channel]: Check[] } = {
   'export:copyText': [year, month],
   'export:openWhatsapp': [year, month],
   'export:csv': [year, month],
+  'export:csvDaily': [year, month],
   'export:ics': [year, month],
   'export:openLast': [],
   'export:revealLast': [],

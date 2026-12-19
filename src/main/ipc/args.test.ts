@@ -15,6 +15,8 @@ describe('IPC argument checks', () => {
     expect(badArgs('sessions:remove', [1.5])).not.toBeNull()
     expect(badArgs('export:pdf', [2026, 12])).not.toBeNull()
     expect(badArgs('export:pdf', [2026, 11])).toBeNull()
+    expect(badArgs('export:csvDaily', [2026, 11])).toBeNull()
+    expect(badArgs('export:csvDaily', [2026, -1])).not.toBeNull()
   })
   it('checks strings and their format', () => {
     expect(badArgs('stats:targets', ['2026-01-01', '2026-02-01'])).toBeNull()

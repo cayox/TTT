@@ -169,6 +169,16 @@ describe('monthly hours upgrade', () => {
   })
 })
 
+describe('export settings', () => {
+  it('default to nearest rounding and commas, and refuse unknown values', () => {
+    expect(r.settings.get()).toMatchObject({ exportRounding: 'nearest', csvFormat: 'comma' })
+    r.settings.set({ exportRounding: 'employer', csvFormat: 'semicolon' })
+    expect(r.settings.get()).toMatchObject({ exportRounding: 'employer', csvFormat: 'semicolon' })
+    expect(() => r.settings.set({ exportRounding: 'up' as never })).toThrow()
+    expect(() => r.settings.set({ csvFormat: 'tab' as never })).toThrow()
+  })
+})
+
 describe('rounded tracking', () => {
   it('accepts a stop up to one interval ahead only while rounding is on', () => {
     const now = Date.now()

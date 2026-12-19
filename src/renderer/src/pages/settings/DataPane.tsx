@@ -3,7 +3,7 @@ import { Badge, Button, Input, Segmented } from '../../components/ui'
 import { errorText, useToast } from '../../lib/toast'
 import { dateTime } from '../../lib/dates'
 import { EXPORT_ROUNDING } from '../../../../shared/types'
-import type { BackupInfo } from '../../../../shared/types'
+import type { BackupInfo, CsvFormat, ExportRounding } from '../../../../shared/types'
 import { Row, Section } from './parts'
 import type { SettingsProps } from './useSettingsData'
 
@@ -57,9 +57,11 @@ export function DataPane({ settings, patch }: SettingsProps) {
         <Row
           title="Round times"
           description={
-            settings.exportRoundMin
-              ? `Exports show start and end rounded to the nearest ${settings.exportRoundMin} minutes. Your balance keeps the exact times.`
-              : 'Exports show the exact times.'
+            !settings.exportRoundMin
+              ? 'Exports show the exact times.'
+              : settings.exportRounding === 'employer'
+                ? `Exports round the start up and the end down to ${settings.exportRoundMin} minutes, so a sheet never shows more than you worked. Your balance keeps the exact times.`
+                : `Exports show start and end rounded to the nearest ${settings.exportRoundMin} minutes. Your balance keeps the exact times.`
           }
         >
           <Segmented
@@ -68,6 +70,39 @@ export function DataPane({ settings, patch }: SettingsProps) {
             value={String(settings.exportRoundMin)}
             onChange={(v) => patch({ exportRoundMin: Number(v) })}
             options={EXPORT_ROUNDING.map((n) => ({ value: String(n), label: n === 0 ? 'Exact' : `${n} min` }))}
+          />
+        </Row>
+        {settings.exportRoundMin > 0 && (
+          <Row title="Rounding direction" description="Some employers want the start rounded up and the end rounded down.">
+            <Segmented<ExportRounding>
+              size="sm"
+              label="Rounding direction on exports"
+              value={settings.exportRounding}
+              onChange={(v) => patch({ exportRounding: v })}
+              options={[
+                { value: 'nearest', label: 'Nearest' },
+                { value: 'employer', label: 'Start up, end down' }
+              ]}
+            />
+          </Row>
+        )}
+        <Row
+          title="CSV separator"
+          description={
+            settings.csvFormat === 'semicolon'
+              ? 'Semicolons and decimal commas (3,50), as German Excel expects.'
+              : 'Commas and decimal points (3.50), as most spreadsheet apps expect.'
+          }
+        >
+          <Segmented<CsvFormat>
+            size="sm"
+            label="CSV separator"
+            value={settings.csvFormat}
+            onChange={(v) => patch({ csvFormat: v })}
+            options={[
+              { value: 'comma', label: 'Comma' },
+              { value: 'semicolon', label: 'Semicolon' }
+            ]}
           />
         </Row>
       </Section>

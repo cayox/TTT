@@ -51,6 +51,16 @@ function dayRow(d: ReportDay): string {
 export function timesheetHtml(r: MonthReport): string {
   const generated = new Date(r.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
   const projects = r.byProject.filter((p) => p.minutes >= 1)
+  const off = (
+    [
+      ['vacation', 'vacation day', 'vacation days'],
+      ['sick', 'sick day', 'sick days'],
+      ['holiday', 'holiday', 'holidays'],
+      ['custom', 'day with custom hours', 'days with custom hours']
+    ] as const
+  )
+    .filter(([k]) => r.daysOff[k] > 0)
+    .map(([k, one, many]) => `${r.daysOff[k]} ${r.daysOff[k] === 1 ? one : many}`)
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Timesheet ${esc(r.title)}</title>
 <style>
@@ -110,6 +120,7 @@ export function timesheetHtml(r: MonthReport): string {
       ? `<p class="projects">Tracked by project:${projects.map((p) => `<i style="background:${PRINT_COLORS[p.color ?? ''] ?? '#aaa296'}"></i>${esc(p.name ?? 'No project')} <b class="num">${formatDuration(p.minutes)}</b>`).join('')}</p>`
       : ''
   }
+  ${off.length ? `<p class="projects">Days off: ${off.join(', ')}.</p>` : ''}
 
   <table>
     <thead><tr><th>Day</th><th>Time</th><th>Project</th><th>Note</th><th class="r">Break</th><th class="r">Worked</th><th class="r">Target</th><th class="r">+/−</th></tr></thead>
@@ -123,7 +134,9 @@ export function timesheetHtml(r: MonthReport): string {
   </section>
 
   <footer>The monthly hours are spread over the workdays like the weekly schedule. Balance includes any starting balance and all tracked time up to the end of ${esc(r.title)}.${
-    r.roundMin > 1 ? ` Times are rounded to ${r.roundMin} minutes; the balance counts this month's rounded times and earlier months exactly.` : ''
+    r.roundMin > 1
+      ? ` Times are rounded to ${r.roundMin} minutes (${r.rounding === 'employer' ? 'start up, end down' : 'to the nearest'}); the balance counts this month's rounded times and earlier months exactly.`
+      : ''
   }${
     r.pendingMin > 0 ? ` Today is still in progress: its ${formatDuration(r.pendingMin)} still to go are not counted in +/− and Balance yet.` : ''
   }${r.breakIssues ? ` ${r.breakIssues} ${r.breakIssues === 1 ? 'day does' : 'days do'} not meet the break rules of the German Working Hours Act (ArbZG §3, §4).` : ''}${

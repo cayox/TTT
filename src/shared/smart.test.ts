@@ -63,6 +63,7 @@ describe('month report', () => {
       sessions,
       targets: makeTargets({ schedule: DEFAULT_SCHEDULE, overrides: [], settings: DEFAULT_SETTINGS, monthlyMin: 0 }),
       overrides: [],
+      schedule: DEFAULT_SCHEDULE,
       settings: { ...DEFAULT_SETTINGS, ...extra },
       projects,
       balanceAtEnd: 0,
