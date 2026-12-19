@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The balance no longer drops by today's whole target in the morning. Today counts once its target is met, the way flextime this month already did, and the balance on Today moves with the running timer. Stats, History's month and week totals and the timesheet agree with it; Stats and the timesheet say how much of today is still to go.
+
 - The database now refuses impossible sessions and days itself: a session that ends before it starts, a second running timer, a day off of an unknown kind or more than 24 hours a day. The upgrade repairs any such rows first (a second running session ends where the newer one began, an empty or backwards one becomes one second long), and saves a backup before it runs.
 
 ### Fixed

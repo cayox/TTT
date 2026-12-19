@@ -1,5 +1,5 @@
 /** The month as History lays it out: days newest first, grouped into weeks, and the heatmap's grid. */
-import { addDays, dayBalance, weekdayIndex, type DayStat, type DayTarget } from '../../../../shared/time'
+import { addDays, dayBalance, runningBalance, weekdayIndex, type DayStat, type DayTarget } from '../../../../shared/time'
 
 export interface WeekGroup {
   /** First day of the week ('YYYY-MM-DD'), which may lie in the previous month. */
@@ -8,6 +8,8 @@ export interface WeekGroup {
   days: DayStat[]
   worked: number
   expected: number
+  /** Worked minus expected, today only once its target is met (the running balance rule). */
+  delta: number
 }
 
 const NO_TARGET: DayTarget = { expectedMin: 0, credited: false }
@@ -23,7 +25,7 @@ export function monthDays(first: string, last: string, today: string, worked: Re
 export const weekOf = (date: string, weekStart: 0 | 6): string => addDays(date, -((weekdayIndex(date) - weekStart + 7) % 7))
 
 /** Days (in the order given) grouped by week, weeks in order of first appearance, with their totals. */
-export function groupWeeks(days: DayStat[], weekStart: 0 | 6): WeekGroup[] {
+export function groupWeeks(days: DayStat[], weekStart: 0 | 6, today: string): WeekGroup[] {
   const map = new Map<string, DayStat[]>()
   for (const d of days) {
     const key = weekOf(d.date, weekStart)
@@ -33,7 +35,8 @@ export function groupWeeks(days: DayStat[], weekStart: 0 | 6): WeekGroup[] {
     weekStart: start,
     days: ds,
     worked: ds.reduce((a, b) => a + b.workedMin, 0),
-    expected: ds.reduce((a, b) => a + b.expectedMin, 0)
+    expected: ds.reduce((a, b) => a + b.expectedMin, 0),
+    delta: runningBalance(ds, today)
   }))
 }
 

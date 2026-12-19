@@ -10,7 +10,7 @@ import { useTracker } from '../lib/tracker'
 import { isTyping, modalOpen } from '../lib/keys'
 import { dayShort, monthYear, WEEKDAYS_SHORT } from '../lib/dates'
 import type { Tone } from '../components/ui'
-import { addDays, dateKey, startOfDay, weekdayIndex, workByDay, workedMinutesByDay, type DayTarget } from '../../../shared/time'
+import { addDays, dateKey, runningBalance, startOfDay, weekdayIndex, workByDay, workedMinutesByDay, type DayTarget } from '../../../shared/time'
 import { calendarRows, groupWeeks, monthDays, moveDay } from './history/month'
 import { overlappingIds } from '../../../shared/intervals'
 import { checkBreaks } from '../../../shared/breaks'
@@ -301,12 +301,14 @@ export function HistoryPage() {
   }, [pending, loaded, ym])
 
   const today = dateKey(Date.now())
-  const { weeks, monthWorked, monthExpected } = useMemo(() => {
+  const { weeks, monthWorked, monthExpected, monthDelta } = useMemo(() => {
     const days = monthDays(first, last, today, workedMinutesByDay(sessions, Date.now(), settings), targets)
     return {
-      weeks: groupWeeks(days, settings.weekStart),
+      weeks: groupWeeks(days, settings.weekStart, today),
       monthWorked: days.reduce((a, b) => a + b.workedMin, 0),
-      monthExpected: days.reduce((a, b) => a + b.expectedMin, 0)
+      monthExpected: days.reduce((a, b) => a + b.expectedMin, 0),
+      // Today only counts once its target is met, like the running balance.
+      monthDelta: runningBalance(days, today)
     }
   }, [sessions, targets, settings, first, last, today])
 
@@ -319,7 +321,6 @@ export function HistoryPage() {
     })
   }, [])
   const ovMap = new Map(overrides.map((o) => [o.date, o]))
-  const monthDelta = monthWorked - monthExpected
   const overlaps = useMemo(() => overlappingIds(sessions, Date.now()), [sessions])
   const breakIssues = useMemo(() => {
     const out = new Map<string, string>()
@@ -469,7 +470,7 @@ export function HistoryPage() {
                   <h2 className="text-xs font-medium text-muted">Week of {fmtDay(w.weekStart)}</h2>
                   <span className="tnum flex items-center gap-2 text-xs text-muted">
                     {formatDuration(w.worked)} / {formatDuration(w.expected)}
-                    <Badge tone={deltaTone(w.worked - w.expected)}>{formatDelta(w.worked - w.expected)}</Badge>
+                    <Badge tone={deltaTone(w.delta)}>{formatDelta(w.delta)}</Badge>
                   </span>
                 </header>
                 {w.days.map((s) => (

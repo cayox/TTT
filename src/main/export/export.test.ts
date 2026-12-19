@@ -39,3 +39,24 @@ describe('timesheet text with rounded times', () => {
     expect(text).toContain('_Times rounded to 30 minutes._')
   })
 })
+
+describe('timesheet balance of a past month', () => {
+  it('counts the last day of the month in full', () => {
+    const r = createRepos(openDb(':memory:'))
+    // Tuesday 29 September 8 h (0), Wednesday 30 September only 4 h (−4:00): the month is over, so it counts.
+    r.sessions.add({ startTs: at(29, 9), endTs: at(29, 17), source: 'manual' })
+    r.sessions.add({ startTs: at(30, 9), endTs: at(30, 13), source: 'manual' })
+    const exporter = createExporter(r, () => {
+      const overrides = r.overrides.list('2026-01-01', '2026-12-31')
+      return {
+        first: r.sessions.firstStart(),
+        overrides,
+        targets: makeTargets({ schedule: r.schedule.get(), overrides, settings: r.settings.get(), monthlyMin: 0 }),
+        sessions: r.sessions.list(0, Date.now())
+      }
+    })
+    const text = exporter.copyText(2026, 8)
+    // The balance starts with the first session (the 29th); without the fix the 30th would read as in progress (0:00).
+    expect(text).toContain('*Balance:* −4:00')
+  })
+})

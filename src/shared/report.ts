@@ -28,7 +28,10 @@ export interface ReportDay {
   /** Time counted toward the target, in whole minutes like the app (credited days count as at least the expected time). */
   countedMin: number
   expectedMin: number
+  /** countedMin - expectedMin; for today while under its target 0 (see pendingMin). */
   deltaMin: number
+  /** Today only: what is still missing to the target, not counted yet (the running balance rule). */
+  pendingMin: number
   credited: boolean
   kind: DayKind | null
   /** After today: shown blank on the sheet. */
@@ -54,7 +57,10 @@ export interface MonthReport {
   expectedMin: number
   /** Target of the whole month from the monthly hours, also while the month is running. */
   monthTargetMin: number
+  /** Sum of the days' deltaMin: countedMin - expectedMin + pendingMin. */
   deltaMin: number
+  /** Today's target still to go, left out of deltaMin and the balance until the day is over. */
+  pendingMin: number
   /** Tracked time per project; time two sessions share counts once, for the one that started first. */
   byProject: { name: string | null; color: ProjectColor | null; minutes: number }[]
   /**
@@ -136,6 +142,8 @@ export function buildMonthReport(o: {
     const target = o.targets(d)
     monthTargetMin += target.expectedMin
     const stat = dayBalance(d, Math.round(check.workedMin - deductedMin), target)
+    // Today counts once its target is met, like the running balance (runningBalance in time.ts).
+    const pendingMin = d === today && stat.deltaMin < 0 ? -stat.deltaMin : 0
     days.push({
       date: d,
       weekday: weekdayIndex(d),
@@ -143,7 +151,8 @@ export function buildMonthReport(o: {
       trackedMin,
       countedMin: future ? 0 : stat.workedMin,
       expectedMin: future ? 0 : stat.expectedMin,
-      deltaMin: future ? 0 : stat.deltaMin,
+      deltaMin: future ? 0 : stat.deltaMin + pendingMin,
+      pendingMin,
       credited: stat.credited,
       kind: ov.get(d)?.kind ?? null,
       future,
@@ -165,6 +174,7 @@ export function buildMonthReport(o: {
     expectedMin: sum((d) => d.expectedMin),
     monthTargetMin,
     deltaMin: sum((d) => d.deltaMin),
+    pendingMin: sum((d) => d.pendingMin),
     byProject: [...byProject.entries()]
       .map(([name, minutes]) => ({ name, color: name !== null ? (colors.get(name) ?? null) : null, minutes }))
       .sort((x, y) => y.minutes - x.minutes),

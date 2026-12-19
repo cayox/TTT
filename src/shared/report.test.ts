@@ -56,6 +56,24 @@ describe('buildMonthReport', () => {
   })
 })
 
+describe('buildMonthReport today', () => {
+  it('leaves today out of +/− until its target is met, like the running balance', () => {
+    // Tuesday 15th 8:00 worked (0), Wednesday 16th is today with 3 h of 8 h so far.
+    const r = build([s(1, t(15, 9), t(15, 17)), s(2, t(16, 9), t(16, 12))], t(16, 12))
+    expect(r.days[14]).toMatchObject({ countedMin: 480, deltaMin: 0, pendingMin: 0 })
+    expect(r.days[15]).toMatchObject({ countedMin: 180, expectedMin: 480, deltaMin: 0, pendingMin: 300 })
+    expect(r.pendingMin).toBe(300)
+    // 1st–14th: 9 workdays of nothing (the 3rd is credited vacation), so −9 × 8 h; today adds nothing yet.
+    expect(r.deltaMin).toBe(-9 * 480)
+    expect(r.countedMin - r.expectedMin + r.pendingMin).toBe(r.deltaMin)
+  })
+  it('counts today once the target is met', () => {
+    const r = build([s(1, t(16, 8), t(16, 17))], t(16, 17))
+    expect(r.days[15]).toMatchObject({ countedMin: 540, deltaMin: 60, pendingMin: 0 })
+    expect(r.pendingMin).toBe(0)
+  })
+})
+
 describe('buildMonthReport with monthly hours', () => {
   it('targets the monthly hours, not the weekly schedule', () => {
     // September 2026 has 22 workdays; the schedule alone would ask for 176 h.

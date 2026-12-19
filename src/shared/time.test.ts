@@ -10,6 +10,9 @@ import {
   projectTotals,
   startOfDay,
   totalBalance,
+  liveBalance,
+  pendingToday,
+  runningBalance,
   weekdayIndex,
   weeklyTotals,
   workedMinutesByDay
@@ -108,7 +111,10 @@ describe('rangeStats', () => {
     expect(r.days.map((d) => d.date)).toEqual(['2026-09-14', '2026-09-15', '2026-09-16', '2026-09-17', '2026-09-18'])
     expect(r.totalWorked).toBe(540 + 360 + 480)
     expect(r.totalExpected).toBe(5 * 480)
-    expect(r.balance).toBe(60 - 120 - 480 - 480)
+    // Thursday counts in full; Friday (today) has 480 min still to go, which the balance leaves out.
+    expect(r.balance).toBe(60 - 120 - 480)
+    expect(r.todayPendingMin).toBe(480)
+    expect(r.totalWorked - r.totalExpected + r.todayPendingMin).toBe(r.balance)
     expect(r.overtimeDays).toBe(1)
     expect(r.undertimeDays).toBe(3)
     expect(r.bestDay?.date).toBe('2026-09-14')
@@ -133,6 +139,61 @@ describe('rangeStats', () => {
     expect(mon[0].workedMin).toBe(900)
     const sun = weeklyTotals(r.days, 6)
     expect(sun.map((w) => w.weekStart)).toEqual(['2026-09-13', '2026-09-20'])
+  })
+})
+
+describe('running balance rule', () => {
+  // Monday to Wednesday, 8 h a day. Monday +60, Tuesday -120; Wednesday is today.
+  const first = t(2026, 9, 14, 9)
+  const past = [sess(t(2026, 9, 14, 9), t(2026, 9, 14, 18), 1), sess(t(2026, 9, 15, 9), t(2026, 9, 15, 15), 2)]
+  const wed = (h: number, mi = 0): number => t(2026, 9, 16, h, mi)
+  const balanceAt = (now: number, today: Session[] = []): number => totalBalance([...past, ...today], sched(), S, now, first)
+
+  it('leaves today out while its target is not met', () => {
+    // In the morning, nothing tracked: -60, not -540.
+    expect(balanceAt(wed(7))).toBe(-60)
+    // Working since 9:00, at 12:00 (180 of 480 min): still -60.
+    expect(balanceAt(wed(12), [sess(wed(9), null, 3)])).toBe(-60)
+    // Exactly at the target: -60. Past it, today adds: 9:00–18:30 is 570 min, +90.
+    expect(balanceAt(wed(17), [sess(wed(9), null, 3)])).toBe(-60)
+    expect(balanceAt(wed(18, 30), [sess(wed(9), null, 3)])).toBe(-60 + 90)
+  })
+  it('counts the full deficit once the day is over', () => {
+    // Thursday morning: Wednesday's 3 h (-300) now counts.
+    expect(totalBalance([...past, sess(wed(9), wed(12), 3)], sched(), S, t(2026, 9, 17, 7), first)).toBe(-60 - 300)
+  })
+  it('counts the last day in full when it is not in progress', () => {
+    expect(totalBalance([...past, sess(wed(9), wed(12), 3)], sched(), S, wed(23, 59), first, false)).toBe(-60 - 300)
+    expect(totalBalance([...past, sess(wed(9), wed(12), 3)], sched(), S, wed(23, 59), first)).toBe(-60)
+  })
+  it('credits a day off today in full', () => {
+    const tg = sched([{ date: '2026-09-16', kind: 'vacation', expectedMinutes: null }])
+    expect(totalBalance(past, tg, S, wed(7), first)).toBe(-60)
+  })
+  it('applies to ranges too, with today pending', () => {
+    const r = rangeStats('7d', [...past, sess(wed(9), wed(12), 3)], sched(), S, wed(12), first)
+    expect(r.totalWorked).toBe(540 + 360 + 180)
+    // Seven days back reach Thursday the 10th: two more workdays with nothing tracked.
+    expect(r.totalExpected).toBe(5 * 480)
+    expect(r.todayPendingMin).toBe(300)
+    expect(r.balance).toBe(-960 - 60)
+  })
+  it('runningBalance, pendingToday and liveBalance', () => {
+    const days = [
+      { date: '2026-09-14', deltaMin: 60 },
+      { date: '2026-09-15', deltaMin: -120 },
+      { date: '2026-09-16', deltaMin: -300 },
+      { date: '2026-09-17', deltaMin: -480 }
+    ]
+    expect(runningBalance(days, '2026-09-16')).toBe(-60)
+    expect(pendingToday(days, '2026-09-16')).toBe(300)
+    expect(runningBalance(days, '2026-09-18')).toBe(60 - 120 - 300 - 480)
+    expect(pendingToday(days, '2026-09-18')).toBe(0)
+    // Fetched at -60 with today at -300; now today is at +15: -60 + 15.
+    expect(liveBalance(-60, -300, 15)).toBe(-45)
+    // Fetched after the target was met (+30 included), now at +45.
+    expect(liveBalance(-30, 30, 45)).toBe(-15)
+    expect(liveBalance(-60, -300, -200)).toBe(-60)
   })
 })
 

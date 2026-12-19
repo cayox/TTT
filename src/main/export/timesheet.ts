@@ -30,6 +30,7 @@ function dayRow(d: ReportDay): string {
   const brk = d.segments.length > 1 || d.breakMin > 0 ? formatDuration(d.breakMin) : ''
   const flags = [
     d.deductedMin > 0 ? `<span class="tag">${Math.round(d.deductedMin)} min break deducted</span>` : '',
+    d.pendingMin > 0 ? `<span class="tag">in progress, ${formatDuration(d.pendingMin)} to go</span>` : '',
     d.breakIssue ? `<span class="tag warn">${esc(d.breakIssue)}</span>` : ''
   ].join('')
   return `<tr class="${quiet ? 'quiet' : ''} ${d.weekday >= 5 ? 'weekend' : ''}">
@@ -121,6 +122,8 @@ export function timesheetHtml(r: MonthReport): string {
 
   <footer>The monthly hours are spread over the workdays like the weekly schedule. Balance includes any starting balance and all tracked time up to the end of ${esc(r.title)}.${
     r.roundMin > 1 ? ` Times are rounded to ${r.roundMin} minutes; the balance counts this month's rounded times and earlier months exactly.` : ''
+  }${
+    r.pendingMin > 0 ? ` Today is still in progress: its ${formatDuration(r.pendingMin)} still to go are not counted in +/− and Balance yet.` : ''
   }${r.breakIssues ? ` ${r.breakIssues} ${r.breakIssues === 1 ? 'day does' : 'days do'} not meet the break rules of the German Working Hours Act (ArbZG §3, §4).` : ''} Created with TTT, the Time Tracking Tool.</footer>
 </body></html>`
 }

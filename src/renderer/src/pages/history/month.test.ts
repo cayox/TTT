@@ -14,13 +14,13 @@ describe('monthDays', () => {
 describe('groupWeeks', () => {
   const days = monthDays('2026-09-01', '2026-09-30', '2026-09-08', {}, {})
   it('groups by Monday weeks', () => {
-    const weeks = groupWeeks(days, 0)
+    const weeks = groupWeeks(days, 0, '2026-09-08')
     expect(weeks.map((w) => w.weekStart)).toEqual(['2026-09-07', '2026-08-31'])
     expect(weeks[0].days.map((d) => d.date)).toEqual(['2026-09-08', '2026-09-07'])
     expect(weeks[1].days).toHaveLength(6)
   })
   it('groups by Sunday weeks', () => {
-    const weeks = groupWeeks(days, 6)
+    const weeks = groupWeeks(days, 6, '2026-09-08')
     expect(weeks.map((w) => w.weekStart)).toEqual(['2026-09-06', '2026-08-30'])
   })
   it('totals each week', () => {
@@ -31,7 +31,15 @@ describe('groupWeeks', () => {
       { '2026-09-07': 60, '2026-09-08': 30 },
       { '2026-09-07': { expectedMin: 480, credited: false } }
     )
-    expect(groupWeeks(d, 0)[0]).toMatchObject({ worked: 90, expected: 480 })
+    expect(groupWeeks(d, 0, '2026-09-30')[0]).toMatchObject({ worked: 90, expected: 480, delta: -390 })
+  })
+  it('counts today in the week only once its target is met', () => {
+    const targets = { '2026-09-07': { expectedMin: 480, credited: false }, '2026-09-08': { expectedMin: 480, credited: false } }
+    // Monday 60 of 480 (−420); Tuesday is today with 30 of 480 so far: left out, not −450.
+    const d = monthDays('2026-09-07', '2026-09-08', '2026-09-08', { '2026-09-07': 60, '2026-09-08': 30 }, targets)
+    expect(groupWeeks(d, 0, '2026-09-08')[0]).toMatchObject({ worked: 90, expected: 960, delta: -420 })
+    const over = monthDays('2026-09-07', '2026-09-08', '2026-09-08', { '2026-09-07': 60, '2026-09-08': 500 }, targets)
+    expect(groupWeeks(over, 0, '2026-09-08')[0].delta).toBe(-420 + 20)
   })
   it('finds the week start', () => {
     expect(weekOf('2026-09-06', 0)).toBe('2026-08-31')

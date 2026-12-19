@@ -9,7 +9,18 @@ import { SessionEditor } from '../components/SessionEditor'
 import { errorText, useToast } from '../lib/toast'
 import { useSessionActions } from '../lib/sessions'
 import type { DayOverride, Session, Settings } from '../../../shared/types'
-import { addDays, dateKey, rangeStats, splitSessionsByDay, startOfDay, weekdayIndex, projectTotals, type DayStat, type DayTarget } from '../../../shared/time'
+import {
+  addDays,
+  dateKey,
+  liveBalance,
+  rangeStats,
+  splitSessionsByDay,
+  startOfDay,
+  weekdayIndex,
+  projectTotals,
+  type DayStat,
+  type DayTarget
+} from '../../../shared/time'
 import { formatClock, formatDelta, formatDuration, formatDurationLong } from '../../../shared/format'
 import { flexNow, projectsWithoutHours, type MonthHours } from '../../../shared/hours'
 import { nextSlot } from '../../../shared/slots'
@@ -138,7 +149,10 @@ export function TodayPage() {
     const weekDays: DayStat[] = week.slice(week.length - 1 - wIdx)
     const list = sessions.filter((s) => (s.endTs ?? now) > todayStart && s.startTs < todayStart + 864e5).sort((a, b) => a.startTs - b.startTs)
     const byProject = projectTotals(list, todayStart, todayStart + 864e5, now)
-    return { workedMs, workedMin, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead }
+    // The balance from the main process, moved along with today: it only adds once today's target is met.
+    const fetchedToday = rangeStats('7d', data.sessions, target, data.settings, data.fetchedAt, null).days.at(-1)?.deltaMin ?? 0
+    const balance = liveBalance(data.balance, fetchedToday, week.at(-1)?.deltaMin ?? 0)
+    return { workedMs, workedMin, expectedMin, remaining, weekDays, list, ov, byProject, breaks, deducted, breakAhead, balance }
   }, [data, now, today, current])
 
   if (!data || !view || stale) return <Skeleton />
@@ -158,7 +172,7 @@ export function TodayPage() {
   const finish = finishAt !== null && (running || list.length > 0) ? formatClock(finishAt) : null
   const finishHint = [!running && 'if you start now', breakAhead > 0 && `incl. ${Math.round(breakAhead)} min break`].filter(Boolean).join(', ') || undefined
   const issue = data.settings.breakRules ? breakIssueText(breaks) : null
-  const balance = data.balance
+  const balance = view.balance
   const dayLabel = dayLong(now)
 
   let status: string

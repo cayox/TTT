@@ -118,15 +118,19 @@ export function StatsPage() {
                 label="Balance"
                 value={formatDelta(stats.balance)}
                 valueTone={tone(stats.balance)}
-                hint={
+                hint={[
                   range === 'all' && settings?.startingBalance
                     ? `Includes ${formatDelta(settings.startingBalance)} carried over`
                     : stats.balance > 0
                       ? 'Over target'
                       : stats.balance < 0
                         ? 'Under target'
-                        : 'Exactly on target'
-                }
+                        : 'Exactly on target',
+                  // The balance counts today only once its target is met, like Today does.
+                  stats.todayPendingMin > 0 && `today's ${formatDuration(stats.todayPendingMin)} to go not counted yet`
+                ]
+                  .filter(Boolean)
+                  .join('; ')}
               />
               <div className="grid grid-cols-3 gap-6">
                 <Stat label="Worked" value={formatDuration(stats.totalWorked)} />

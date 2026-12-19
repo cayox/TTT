@@ -28,7 +28,8 @@ export function createExporter(
     const all = statsInput()
     // Balance as of the end of this month (or now, for the current month).
     const asOf = Math.min(now, startOfDay(next) - 1)
-    const balanceAtEnd = settings.startingBalance + totalBalance(all.sessions, all.targets, settings, asOf, all.first)
+    // Today follows the running balance rule; the last day of a past month counts in full.
+    const balanceAtEnd = settings.startingBalance + totalBalance(all.sessions, all.targets, settings, asOf, all.first, asOf === now)
     const input = {
       year,
       month,

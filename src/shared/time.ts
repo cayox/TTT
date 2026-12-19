@@ -25,7 +25,10 @@ export interface RangeStats {
   days: DayStat[]
   totalWorked: number
   totalExpected: number
+  /** By the running balance rule (see runningBalance): totalWorked - totalExpected + todayPendingMin. */
   balance: number
+  /** Today's target still to go, left out of the balance until it is met or the day is over. */
+  todayPendingMin: number
   avgWorkedPerWorkday: number
   overtimeDays: number
   undertimeDays: number
@@ -215,11 +218,52 @@ export function dayBalance(date: string, actualWorkedMin: number, target: DayTar
   return { date, workedMin, expectedMin, deltaMin: workedMin - expectedMin, credited }
 }
 
+/**
+ * The running balance rule: past days count with their full balance, today only once its target
+ * is met. Before that, today adds nothing, so a day in progress never reads as a deficit (the same
+ * rule as flexNow for the monthly flextime). Days after today count nothing.
+ */
+export function runningBalance(days: Pick<DayStat, 'date' | 'deltaMin'>[], today: string): number {
+  let sum = 0
+  for (const d of days) {
+    if (d.date < today) sum += d.deltaMin
+    else if (d.date === today) sum += Math.max(0, d.deltaMin)
+  }
+  return sum
+}
+
+/** What today still needs to reach its target, which runningBalance leaves out (0 once it is met). */
+export function pendingToday(days: Pick<DayStat, 'date' | 'deltaMin'>[], today: string): number {
+  const d = days.find((x) => x.date === today)
+  return d ? Math.max(0, -d.deltaMin) : 0
+}
+
+/**
+ * The running balance as it moves with a running session: a balance fetched together with today's
+ * day balance at that time, brought up to today's day balance now. Same rule as runningBalance.
+ */
+export function liveBalance(fetchedBalance: number, fetchedTodayDelta: number, liveTodayDelta: number): number {
+  return fetchedBalance - Math.max(0, fetchedTodayDelta) + Math.max(0, liveTodayDelta)
+}
+
 function rangeDays(range: Range): number | null {
   return { '7d': 7, '30d': 30, '90d': 90, '1y': 365, all: null }[range]
 }
 
-export function rangeStats(range: Range, sessions: Session[], targets: Targets, settings: CountSettings, now: number, firstStartTs: number | null): RangeStats {
+/**
+ * Stats for a range ending on the day of `now`. The balance follows the running balance rule
+ * (runningBalance) for that day; `days` keep its full stats. dayInProgress false treats that day
+ * as finished, e.g. the last day of a past month: then its full balance counts.
+ */
+export function rangeStats(
+  range: Range,
+  sessions: Session[],
+  targets: Targets,
+  settings: CountSettings,
+  now: number,
+  firstStartTs: number | null,
+  dayInProgress = true
+): RangeStats {
   const today = dateKey(now)
   const n = rangeDays(range)
   let from: string
@@ -254,11 +298,13 @@ export function rangeStats(range: Range, sessions: Session[], targets: Targets, 
       workdayWorked += s.workedMin
     }
   }
+  const inProgress = dayInProgress ? today : addDays(today, 1)
   return {
     days,
     totalWorked,
     totalExpected,
-    balance: totalWorked - totalExpected,
+    balance: runningBalance(days, inProgress),
+    todayPendingMin: pendingToday(days, inProgress),
     avgWorkedPerWorkday: workdayCount ? workdayWorked / workdayCount : 0,
     overtimeDays,
     undertimeDays,
@@ -267,9 +313,19 @@ export function rangeStats(range: Range, sessions: Session[], targets: Targets, 
   }
 }
 
-/** Running overtime balance (minutes) since the first session, through today. */
-export function totalBalance(sessions: Session[], targets: Targets, settings: CountSettings, now: number, firstStartTs: number | null): number {
-  return rangeStats('all', sessions, targets, settings, now, firstStartTs).balance
+/**
+ * Running overtime balance (minutes) since the first session, through the day of `now`, by the
+ * running balance rule (runningBalance). dayInProgress false counts that day in full (a past month's end).
+ */
+export function totalBalance(
+  sessions: Session[],
+  targets: Targets,
+  settings: CountSettings,
+  now: number,
+  firstStartTs: number | null,
+  dayInProgress = true
+): number {
+  return rangeStats('all', sessions, targets, settings, now, firstStartTs, dayInProgress).balance
 }
 
 /** Group day stats into weeks. weekStart: 0 = Monday, 6 = Sunday. */
