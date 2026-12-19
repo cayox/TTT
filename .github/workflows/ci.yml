@@ -56,6 +56,16 @@ jobs:
         if: github.ref_type == 'tag'
         run: node build/release-notes.mjs "${GITHUB_REF_NAME#v}" > /dev/null
 
+      # The version is bumped in the release commit, so every build of that commit says the same.
+      - name: package.json has the tag's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::package.json says $version but the tag is $GITHUB_REF_NAME. Bump the version in the release commit."
+            exit 1
+          fi
+
       # A commit pushed to main together with its version tag is built once, by the tag's run.
       - name: Is this commit tagged for release?
         id: tagged
@@ -84,9 +94,19 @@ jobs:
 
       - run: npm ci
 
-      - name: Use the tag as the app version
-        if: github.ref_type == 'tag'
-        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      # Builds between releases rank above the release they grew from and below the next one, so the
+      # in-app updater never offers to "update" them to older code: 0.6.0-beta.1 -> 0.6.0-beta.1.dev.42,
+      # 0.6.0 -> 0.6.1-0.dev.42 (a numeric identifier sorts below any -beta of 0.6.1).
+      - name: Stamp a development version
+        if: github.ref_type != 'tag'
+        run: |
+          version=$(node -e '
+            const v = require("./package.json").version
+            const n = process.env.GITHUB_RUN_NUMBER
+            const [, a, b, c] = /^(\d+)\.(\d+)\.(\d+)/.exec(v)
+            console.log(v.includes("-") ? `${v}.dev.${n}` : `${a}.${b}.${+c + 1}-0.dev.${n}`)')
+          echo "Building $version"
+          npm version "$version" --no-git-tag-version
 
       - name: Package
         run: npm run dist

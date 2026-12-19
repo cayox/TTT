@@ -42,10 +42,12 @@ Logic that decides a number someone sees (targets, balances, breaks, rounding) b
 
 Every change a user would notice gets a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), written for the person using the app. The app shows these lines before it updates.
 
-To release, the maintainer renames `[Unreleased]` to the new version with a date, commits, and pushes a tag:
+To release, the maintainer renames `[Unreleased]` to the new version with a date, bumps the version in `package.json`, commits, and pushes a matching tag:
 
 ```bash
-git tag v0.6.0-beta.1 && git push origin v0.6.0-beta.1
+npm version 0.7.0-beta.1 --no-git-tag-version
+git commit -am "Release 0.7.0-beta.1" && git tag v0.7.0-beta.1
+git push origin main v0.7.0-beta.1
 ```
 
-The workflow takes the version from the tag, builds and checks both architectures, and publishes a GitHub release with the changelog section as its description. It fails when that section is missing.
+The workflow fails when the tag and `package.json` disagree, builds and checks both architectures, and publishes a GitHub release with the changelog section as its description. It fails when that section is missing.

@@ -21,7 +21,7 @@ body:
     attributes:
       label: TTT version
       description: Shown in Settings → General → Version.
-      placeholder: 0.5.0-beta.1
+      placeholder: 0.6.0-beta.1
     validations:
       required: true
   - type: input

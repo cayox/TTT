@@ -138,22 +138,26 @@ The app icon is drawn in `build/icon.svg`; `build/make-icon.sh` renders `icon.pn
 
 ## Releases
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) typechecks, lints, checks formatting and tests every pull request and every push to main, then packages the app and keeps the DMGs and zips as workflow artifacts. Pushing a version tag also publishes a GitHub release with them attached:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) typechecks, lints, checks formatting and tests every pull request and every push to main, then packages the app and keeps the DMGs and zips as workflow artifacts. Pushing a version tag also publishes a GitHub release with them attached.
+
+The release commit bumps the version in `package.json` (and the lockfile), and the tag must match it — the workflow fails otherwise:
 
 ```bash
-git tag v0.6.0-beta.1 && git push origin v0.6.0-beta.1
+npm version 0.7.0-beta.1 --no-git-tag-version
+git commit -am "Release 0.7.0-beta.1" && git tag v0.7.0-beta.1
+git push origin main v0.7.0-beta.1
 ```
 
-The app version comes from the tag, so `package.json` does not need a bump. Tags with a suffix such as `-beta.1` are published as pre-releases, and only reach people who already run a pre-release.
+Builds that are not tagged get a development version that sorts just above the release they grew from (`0.7.0-beta.1.dev.<run>`, or `0.7.1-0.dev.<run>` after a final `0.7.0`), so the in-app updater never offers them older code. Tags with a suffix such as `-beta.1` are published as pre-releases, and only reach people who already run a pre-release.
 
 The release description comes from `CHANGELOG.md`. Changes collect under `## [Unreleased]`; before tagging, rename that heading to the version:
 
 ```markdown
-## [0.6.0-beta.1] - 2027-01-15
+## [0.7.0-beta.1] - 2027-01-15
 
 ### Added
 
 - What changed, in a sentence someone else would understand.
 ```
 
-`npm run release-notes 0.6.0-beta.1` prints what the release will say, and the workflow fails when the section is missing — the app shows these notes before it updates, so a release without them is a bug.
+`npm run release-notes 0.7.0-beta.1` prints what the release will say, and the workflow fails when the section is missing — the app shows these notes before it updates, so a release without them is a bug.
