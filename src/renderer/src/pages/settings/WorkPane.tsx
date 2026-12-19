@@ -72,7 +72,7 @@ export function WorkPane({ settings, patch, patchHours, schedule, saveSchedule }
         ))}
         <div className="flex items-center justify-between px-4 py-3">
           <span className="text-[13px] text-muted">Total in {monthLabel(monthOf(Date.now()))}</span>
-          <span className="tnum text-[13px] font-medium">{formatDurationLong(projectHoursTotal) || '0h'}</span>
+          <span className="tnum text-[13px] font-medium">{formatDurationLong(projectHoursTotal)}</span>
         </div>
       </Section>
 

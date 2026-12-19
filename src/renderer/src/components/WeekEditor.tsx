@@ -110,7 +110,7 @@ export function WeekEditor({ schedule, onChange, weekStart, onWeekStart, height 
       </div>
       <div className="mt-6 flex flex-wrap items-end justify-between gap-4 border-t border-line pt-5">
         <div>
-          <div className="font-display tnum text-[26px] font-semibold leading-none tracking-tight">{formatDurationLong(total) || '0h'}</div>
+          <div className="font-display tnum text-[26px] font-semibold leading-none tracking-tight">{formatDurationLong(total)}</div>
           <div className="mt-1.5 text-xs text-muted">
             a week across {workdays} {workdays === 1 ? 'day' : 'days'}
           </div>

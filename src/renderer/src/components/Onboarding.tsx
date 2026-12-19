@@ -279,7 +279,7 @@ function ReadyStep({ schedule, drafts, settings }: { schedule: Schedule; drafts:
   const total = schedule.reduce((a, b) => a + b, 0)
   const named = drafts.filter((d) => d.name.trim())
   const rows: { label: string; value: ReactNode }[] = [
-    { label: 'Monthly hours', value: formatDurationLong(named.reduce((a, d) => a + (d.hoursMin ?? 0), 0)) || '0h' },
+    { label: 'Monthly hours', value: formatDurationLong(named.reduce((a, d) => a + (d.hoursMin ?? 0), 0)) },
     { label: 'Work week', value: total ? formatDurationLong(total) : 'No workdays' },
     {
       label: named.length > 1 ? 'Projects' : 'Project',

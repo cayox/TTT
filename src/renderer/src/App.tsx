@@ -34,7 +34,7 @@ function Root() {
     const onNav = (e: Event): void => go((e as CustomEvent<string>).detail)
     window.addEventListener(NAVIGATE, onNav)
     const off = window.events.onNavigate(go)
-    // An import replaced everything: start over from Today with fresh data.
+    // An import replaced everything: every page mounts fresh with the new data, staying on the one that is open.
     const offD = window.events.onDataReplaced(() => setReload((n) => n + 1))
     return () => {
       window.removeEventListener(OPEN_ONBOARDING, open)

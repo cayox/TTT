@@ -78,11 +78,11 @@ export function ProjectHoursRow({
         <div className="flex shrink-0 items-center gap-2">
           {next && !open && (
             <span className="text-xs text-muted">
-              {formatDurationLong(next.min) || '0h'} from {monthLabel(next.from!)}
+              {formatDurationLong(next.min)} from {monthLabel(next.from!)}
             </span>
           )}
           {project.archived ? (
-            <span className="tnum text-[13px] text-muted">{formatDurationLong(hoursInMonth(list, month)) || '0h'} now</span>
+            <span className="tnum text-[13px] text-muted">{formatDurationLong(hoursInMonth(list, month))} now</span>
           ) : (
             <MonthlyHoursField project={project} changes={changes} onChange={onChange} />
           )}

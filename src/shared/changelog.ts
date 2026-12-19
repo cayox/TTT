@@ -68,13 +68,3 @@ export function parseChangelog(md: string): ChangelogEntry[] {
   flush()
   return entries.filter((e) => e.groups.length > 0 || !/^unreleased$/i.test(e.version))
 }
-
-/** Entries newer than `current`, newest first. Unreleased sections are left out. */
-export function changelogSince(entries: ChangelogEntry[], current: string, isNewer: (a: string, b: string) => boolean): ChangelogEntry[] {
-  return entries.filter((e) => !/^unreleased$/i.test(e.version) && isNewer(e.version, current))
-}
-
-/** The entry's body as markdown again, for a release description. */
-export function entryToMarkdown(entry: ChangelogEntry): string {
-  return entry.groups.map((g) => (g.heading ? `### ${g.heading}\n` : '') + g.items.map((i) => `- ${i}`).join('\n')).join('\n\n')
-}

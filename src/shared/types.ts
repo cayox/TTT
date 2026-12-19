@@ -32,7 +32,6 @@ export interface CurrentNetwork {
   gateway: string | null
 }
 
-/** macOS Location authorization for TTT; 'unknown' when it cannot be read (no helper, or not macOS). */
 /** A location fix from macOS (derived from nearby Wi-Fi on a Mac). */
 export interface LocationFix {
   lat: number
@@ -53,6 +52,7 @@ export interface WorkPlace {
 /** Radii offered for a work place, in meters. */
 export const PLACE_RADII = [100, 250, 500, 1000] as const
 
+/** macOS Location authorization for TTT; 'unknown' when it cannot be read (no helper, or not macOS). */
 export type LocationStatus = 'granted' | 'denied' | 'restricted' | 'notDetermined' | 'unknown'
 
 /** A release on GitHub that is newer than the running app. */
