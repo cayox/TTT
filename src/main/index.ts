@@ -2,8 +2,7 @@ import { app, BrowserWindow, crashReporter, dialog, globalShortcut, nativeTheme,
 import { readFileSync } from 'node:fs'
 import { arch, release, tmpdir } from 'node:os'
 import { createTray } from './tray'
-import { staleSessionEnd } from './recovery'
-import { interruptedSessionEnd } from './resume'
+import { startupSessionEnd } from './recovery'
 import { EVENT_DATA_REPLACED, EVENT_PROJECTS_CHANGED, EVENT_SESSIONS_CHANGED, EVENT_UPDATE_CHANGED } from '@shared/ipc'
 import { join } from 'node:path'
 import { DbOpenError, openUnmigrated, upgradeDb, type DB } from './db'
@@ -267,24 +266,36 @@ async function start(): Promise<void> {
     }
   })
 
-  // A session left open by a run that did not end normally. From an earlier day: it ends at the
-  // last heartbeat (recovery.ts). From today, after TTT was gone for a while (a crash, a power cut):
-  // it ends there too, since the time without TTT is not known to be work (resume.ts). A Wi-Fi
-  // session then starts afresh on the first poll if you are still at work.
+  // A session left open by the previous run. With a fresh heartbeat TTT was only restarted (an
+  // update, a quick quit), so it goes on, also past midnight. Otherwise it ends at the last
+  // heartbeat, since the time without TTT is not known to be work (recovery.ts). Either way an
+  // ended session is announced. A Wi-Fi session then starts afresh on the first poll if you are
+  // still at work.
   const now0 = Date.now()
   const open = r.sessions.current()
-  const heartbeat = meta.get('heartbeat')
   if (open) {
-    const staleEnd = staleSessionEnd(open, heartbeat, startOfDay(now0), now0)
-    const rawEnd = staleEnd ?? interruptedSessionEnd(open, heartbeat, now0)
-    // Rounded like any other automatic stop.
-    const end = rawEnd === null ? null : stopTime(rawEnd)
-    if (end !== null) {
-      r.sessions.stop(end)
+    const ended = startupSessionEnd(open, meta.get('heartbeat'), startOfDay(now0), now0)
+    if (ended) {
+      // Rounded like any other automatic stop.
+      const end = stopTime(ended.end)
+      const kept = r.sessions.stop(end)
       console.info(
-        `[recovery] ended a ${open.source} session left open since ${new Date(open.startTs).toISOString()} at ${new Date(end).toISOString()} (${staleEnd !== null ? 'from an earlier day' : 'TTT was not running'})`
+        `[recovery] ended a ${open.source} session left open since ${new Date(open.startTs).toISOString()} at ${new Date(end).toISOString()} (${ended.reason === 'earlierDay' ? 'from an earlier day' : 'TTT was not running'}${kept ? '' : '; empty, so removed'})`
       )
-      if (staleEnd === null)
+      const since = `${new Date(open.startTs).toLocaleDateString()} ${formatClock(open.startTs)}`
+      if (!kept)
+        notify(
+          'forgotten',
+          'Removed a session left open',
+          `It began ${since}, and TTT stopped running before any of it could be counted. Add the time on Today if it was work.`
+        )
+      else if (ended.reason === 'earlierDay')
+        notify(
+          'forgotten',
+          `Tracking stopped at ${new Date(end).toLocaleDateString()} ${formatClock(end)}`,
+          `The session from ${since} was still open when TTT stopped running. The time since was not counted; add it on Today if it was work.`
+        )
+      else
         notify(
           'forgotten',
           `Tracking stopped at ${formatClock(end)}`,

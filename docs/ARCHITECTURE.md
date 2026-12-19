@@ -69,7 +69,7 @@ The watcher (`src/main/wifi/watcher.ts`) polls every few seconds while automatic
 
 Away detection (`src/main/away.ts`) is separate: when there was no input for a while, or the Mac slept, while any session ran, TTT asks on return whether that time was work. Sessions running unusually long are caught there too; one that is still running after a long sleep ends when the Mac went to sleep, also with asking about time away turned off.
 
-A heartbeat is written to `meta` while a session runs. A session left open by a quit, crash or power loss is ended from that heartbeat at the next launch, so it does not turn into a phantom overnight session.
+A heartbeat is written to `meta` while a session runs. At the next launch, a session whose heartbeat is only minutes old goes on, also past midnight: TTT was just restarted, for an update or a quick quit. A session left open longer by a quit, crash or power loss ends at that heartbeat, so it does not turn into a phantom overnight session, and a notification says so (`src/main/recovery.ts`).
 
 ## Backups and restore
 
