@@ -133,6 +133,11 @@ jobs:
             sqlite="$app/Contents/Resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/darwin-$node_arch.node"
             [ -f "$sqlite" ] || { echo "missing: $sqlite"; exit 1; }
             lipo -archs "$sqlite" | grep -qw "$arch" || { echo "$sqlite is not built for $arch"; exit 1; }
+            fuses=$(npx --no-install @electron/fuses read --app "$app")
+            echo "$fuses"
+            for fuse in RunAsNode EnableNodeOptionsEnvironmentVariable EnableNodeCliInspectArguments; do
+              echo "$fuses" | grep -q "$fuse is Disabled" || { echo "$app: fuse $fuse is not disabled"; exit 1; }
+            done
             echo "LSMinimumSystemVersion: $(plutil -extract LSMinimumSystemVersion raw -o - "$app/Contents/Info.plist")"
           done
           [ "$found" -eq 2 ] || { echo "expected 2 apps (arm64 and x64), found $found"; exit 1; }

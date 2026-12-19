@@ -23,6 +23,13 @@ extraResources:
   # Read by Settings -> What's new; the updater shows GitHub's release notes instead.
   - from: CHANGELOG.md
     to: CHANGELOG.md
+# Turn off ways to run the app's binary as something else. Nothing in TTT needs them: the updater
+# restarts the bundle with /usr/bin/open. The asar integrity fuses are left off until they can be
+# tested on a Mac. CI prints the fuses of each built app.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
 # ttt:// links (Shortcuts, Focus modes, launchers): see README.
 protocols:
   - name: TTT
