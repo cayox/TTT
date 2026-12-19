@@ -42,6 +42,14 @@ export function createMainWindow(o: MainWindowOpts) {
       if (!ok) console.warn(`[window] denied permission ${permission}`)
       callback(ok)
     })
+    // The synchronous counterpart (navigator.permissions.query, and checks Chromium makes before
+    // asking) answers the same way, so no permission reads as granted that a request would refuse.
+    const deniedChecks = new Set<string>()
+    session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
+      const ok = ALLOWED_PERMISSIONS.includes(permission) && isAppUrl(wc?.getURL() || requestingOrigin, o.devUrl)
+      if (!ok && !deniedChecks.has(permission)) (deniedChecks.add(permission), console.warn(`[window] denied permission check ${permission}`))
+      return ok
+    })
   }
 
   const deliver = (): void => {
