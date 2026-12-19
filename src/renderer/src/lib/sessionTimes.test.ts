@@ -26,6 +26,19 @@ describe('clockOutTs', () => {
   it('keeps a session started yesterday on today', () => {
     expect(clockOutTs('06:00', at(16, 22), at(17, 1))).toBe(at(17, 6))
   })
+  it('reads a time before midnight as yesterday once midnight has passed', () => {
+    // Started 16th 20:00, now 17th 00:30: 23:00 is 16th 23:00 (was read as 17th 23:00 and refused as over 24 h).
+    expect(clockOutTs('23:00', at(16, 20), at(17, 0, 30))).toBe(at(16, 23))
+    expect(clockOutTs('20:01', at(16, 20), at(17, 0, 30))).toBe(at(16, 20, 1))
+    // Today's reading still wins while it is within 24 hours of the start.
+    expect(clockOutTs('18:00', at(16, 20), at(17, 0, 30))).toBe(at(17, 18))
+    expect(clockOutTs('20:00', at(16, 20), at(17, 0, 30))).toBe(at(17, 20))
+    // Not before the start: 19:00 yesterday is before 20:00, and today it is 23 h after it.
+    expect(clockOutTs('19:00', at(16, 20), at(17, 0, 30))).toBe(at(17, 19))
+  })
+  it('never reads yesterday for a session that started today', () => {
+    expect(clockOutTs('23:00', at(17, 0, 10), at(17, 0, 30))).toBe(at(17, 23))
+  })
   it('allows up to 24 hours, and nothing for a time it cannot read', () => {
     expect(clockOutTs('08:00', at(17, 9), at(17, 12))).toBe(at(18, 8))
     expect(clockOutTs('09:00', at(17, 9), at(17, 12))).toBe(at(18, 9))

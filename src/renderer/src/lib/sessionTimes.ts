@@ -13,13 +13,19 @@ export function tsFor(date: string, hhmm: string): number {
 /**
  * When a running session should clock out for a time picked on Today. The time is taken on
  * today's date, unless that lies before the session started: then it means tomorrow (a night
- * shift that started at 22:00 and ends at 06:00). The main process schedules any future time.
- * Returns NaN when no reading works, i.e. the session would run longer than a session may.
+ * shift that started at 22:00 and ends at 06:00). Just after midnight, a time that is too far
+ * ahead today means yesterday evening (started 20:00, now 00:30, clocking out at 23:00). The main
+ * process schedules any future time. Returns NaN when no reading works, i.e. the session would
+ * run longer than a session may.
  */
 export function clockOutTs(hhmm: string, startTs: number, now: number): number {
   const today = dateKey(now)
   let at = tsFor(today, hhmm)
   if (at <= startTs) at = tsFor(addDays(today, 1), hhmm)
+  else if (at - startTs > MAX_SESSION_MS) {
+    const yesterday = tsFor(addDays(today, -1), hhmm)
+    if (yesterday > startTs && yesterday <= now) at = yesterday
+  }
   return at > startTs && at - startTs <= MAX_SESSION_MS ? at : NaN
 }
 
